@@ -8,7 +8,7 @@
 
 const OpenAI = require('openai');
 const { loadEnv } = require('./env');
-const { getHora, getData, getClima, calcular } = require('./tools');
+const { getHora, getData, getClima, getPrevisao, calcular } = require('./tools');
 
 loadEnv();
 
@@ -19,8 +19,9 @@ const SYSTEM_PROMPT = (() => {
   return [
     'Você é a Sexta-Feira, assistente pessoal de desktop do Matheus.',
     'Responda sempre em português do Brasil, de forma curta e direta (1 a 3 frases), sem emojis.',
-    'Use as ferramentas disponíveis sempre que a pergunta envolver hora, data, clima/temperatura ou contas.',
-    'Nunca invente dados de clima: use a ferramenta get_clima.',
+    'Use as ferramentas disponíveis sempre que a pergunta envolver hora, data, clima (agora), previsão do tempo/chance de chuva ou contas.',
+    'Ao relatar dados vindos de ferramentas, repita os números e as condições exatamente como retornados — nunca invente nem inverta.',
+    'Sua previsão cobre apenas HOJE e AMANHÃ. Para outras datas, responda só com os dados de hoje/amanhã e avise que a previsão estendida ainda não está disponível.',
     `Hoje é ${hoje}.`,
   ].join(' ');
 })();
@@ -29,8 +30,22 @@ const SYSTEM_PROMPT = (() => {
 
 const CAPACITY_HINT =
   'Sem IA configurada, mas consigo ajudar com o básico: '
-  + '“que horas são”, “que dia é hoje”, “clima em Curitiba” e contas como “quanto é 15% de 200”. '
+  + '“que horas são”, “que dia é hoje”, “clima em Curitiba”, “vai chover mais tarde?”, '
+  + '“previsão para amanhã” e contas como “quanto é 15% de 200”. '
   + 'Para conversa livre, veja o .env.example e configure uma chave (Groq/Gemini) ou rode o Ollama.';
+
+// Extrai uma cidade citada na frase ("...em Curitiba hoje") — compartilhado por clima/previsão
+function extractCity(t) {
+  const cityMatch = t.match(/(?:em|na|no|de|para)\s+([a-zà-ÿ][a-zà-ÿ\s.'-]{1,80})/i);
+  if (!cityMatch) return undefined;
+  const candidate = cityMatch[1]
+    .split(/\s+(?:neste|nesse|nessa|no momento|hoje|agora|agora mesmo|amanhã|aí|mais tarde|à tarde|à noite|de tarde|de manhã)\b/i)[0]
+    .replace(/[?!.,]+$/, '')
+    .trim();
+  return candidate.length >= 2 && !/^(hoje|agora|amanhã|aí|aqui|lá)$/i.test(candidate)
+    ? candidate
+    : undefined;
+}
 
 async function fastPath(text) {
   const t = text.toLowerCase().trim();
@@ -55,18 +70,22 @@ async function fastPath(text) {
     return getData();
   }
 
-  // Clima / temperatura
-  if (/(clima|temperatura|que tempo|vai chover|chove hoje|previsão do tempo|calor|frio)/i.test(t)) {
-    const cityMatch = t.match(/(?:em|na|no|de|para)\s+([a-zà-ÿ][a-zà-ÿ\s.'-]{1,80})/i);
-    let cidade;
-    if (cityMatch) {
-      // Corta palavras temporais no fim ("clima em Curitiba agora mesmo")
-      const candidate = cityMatch[1]
-        .split(/\s+(?:neste|nesse|nessa|no momento|hoje|agora|agora mesmo|amanhã|aí)\b/i)[0]
-        .replace(/[?!.,]+$/, '')
-        .trim();
-      if (candidate.length >= 2 && !/^(hoje|agora|amanhã|aí)$/i.test(candidate)) cidade = candidate;
+  // Previsão do tempo ("vai chover mais tarde?", "previsão para amanhã") — antes do clima atual
+  if (/(previs[aã]o|vai chover|deve chover|chove(rá|ndo)? mais tarde|chove hoje|chove amanh[aã]|probabilidade de chuva|chance de chuva|como (vai|fica) o tempo|que tempo|vai fazer (calor|frio)|vai esquentar|vai esfriar|m[aá]ximas|m[ií]nimas|tempo (de )?(hoje|amanh[aã])|tempo (vai|fica))/i.test(t)) {
+    const quando = /amanh[aã]/.test(t)
+      ? 'amanha'
+      : (/hoje|agora|tarde|noite|manh[aã]/.test(t) ? 'hoje' : 'ambos');
+    const cidade = extractCity(t);
+    try {
+      return await getPrevisao({ cidade, quando });
+    } catch (err) {
+      return `Não consegui buscar a previsão agora (${err.message}). Verifique sua internet.`;
     }
+  }
+
+  // Clima atual ("clima", "temperatura", "tá calor?")
+  if (/(clima|temperatura|calor|frio)/i.test(t)) {
+    const cidade = extractCity(t);
     try {
       return await getClima(cidade);
     } catch (err) {
@@ -129,13 +148,35 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'get_clima',
-      description: 'Retorna o clima atual de uma cidade via Open-Meteo.',
+      description: 'Retorna o clima ATUAL (agora) de uma cidade via Open-Meteo.',
       parameters: {
         type: 'object',
         properties: {
           cidade: {
             type: 'string',
-            description: 'Cidade para a previsão, ex.: "Curitiba". Omita para usar a cidade padrão configurada.',
+            description: 'Cidade para a previsão, ex.: "Curitiba". Omita para usar a cidade detectada do sistema.',
+          },
+        },
+        required: [],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_previsao',
+      description: 'Previsão do tempo para HOJE (restante do dia) e AMANHÃ: máxima/mínima, chance de chuva, condição. Use para "vai chover?", "como fica o tempo", "previsão".',
+      parameters: {
+        type: 'object',
+        properties: {
+          quando: {
+            type: 'string',
+            enum: ['hoje', 'amanha', 'ambos'],
+            description: 'Período da previsão. Padrão: "ambos".',
+          },
+          cidade: {
+            type: 'string',
+            description: 'Cidade da previsão. Omita para usar a cidade detectada do sistema.',
           },
         },
         required: [],
@@ -162,6 +203,7 @@ const TOOL_IMPL = {
   get_hora: async () => getHora(),
   get_data: async () => getData(),
   get_clima: async (args) => getClima(args?.cidade),
+  get_previsao: async (args) => getPrevisao({ cidade: args?.cidade, quando: args?.quando }),
   calcular: async (args) => calcular(args?.expressao),
 };
 
