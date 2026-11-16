@@ -29,15 +29,15 @@ npm start
 
 Push-to-talk **100% offline**: toque no microfone, fale ("que horas são") e a resposta chega por texto — e **falada**, se a voz estiver ativada (botão de alto-falante ao lado do pin; preferência salva).
 
-- **Escuta**: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (modelo **small**, pt-BR, `int8` na CPU), no mesmo venv isolado. Instalação:
+- **Escuta**: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (modelo **large-v3-turbo**, pt-BR, `int8` na CPU), no mesmo venv isolado. Instalação:
   ```bash
   packaging/install-vosk.sh      # cria o venv (fica para o vosk legado/fallback)
-  packaging/install-whisper.sh   # instala o faster-whisper + pré-baixa o modelo (~460 MB)
+  packaging/install-whisper.sh   # instala o faster-whisper + pré-baixa o modelo (~1,6 GB)
   ```
-  O microfone captura via `getUserMedia` → PCM 16 kHz → o processo principal transcreve no fim do push-to-talk.
-- **Trocar de motor** (sem mexer no código): `.env` → `SEXTA_FEIRA_STT_ENGINE=whisper` (padrão, offline) · `groq` (online, grátis, ~1000 req/dia; defina `GROQ_API_KEY` em console.groq.com/keys) · `vosk` (legado, mais rápido e menos preciso). O caminho do `groq` (modelo `whisper-large-v3-turbo`) está implementado mas **não testado** — sem uma chave no momento.
+  Medido nesta máquina (Ryzen 5 5500): `small` ≈ 1,8s · `medium` ≈ 4,8s · `large-v3-turbo` ≈ 7s — qualidade cresce na mesma ordem (o turbo foi o único a acertar "vai chover amanhã" no áudio sintético). Para trocar, edite `SEXTA_FEIRA_WHISPER_MODEL=small|medium|large-v3-turbo` no `.env`.
+  O microfone captura via `getUserMedia` → PCM 16 kHz → o processo principal transcreve no fim do push-to-talk (VAD com ~1,3s de silêncio encerra).
+- **Trocar de motor** (sem mexer no código): `.env` → `SEXTA_FEIRA_STT_ENGINE=whisper` (padrão, offline) · `groq` (online, grátis, ~1000 req/dia; crie a chave em console.groq.com/keys e defina `GROQ_API_KEY`) · `vosk` (legado, mais rápido e menos preciso). O caminho do `groq` (modelo `whisper-large-v3-turbo`) está implementado mas **não testado** — sem uma chave no momento. Dois passos quando quiser ligá-lo: 1) criar a chave, 2) trocar a env.
 - **Fala**: vozes do sistema (`speechSynthesis`) quando existem; senão o **Piper** (`packaging/install-piper.sh`).
-- **Nota**: a escuta com `faster-whisper small` é bem melhor que o vosk-small em frases naturais; se um dia quiser mais precisão offline, suba `SEXTA_FEIRA_WHISPER_MODEL=medium` (~1,5 GB) — aguardado pela próxima etapa.
 
 ## Abrir como aplicativo
 
@@ -75,7 +75,7 @@ O app **recarrega sozinho** quando um arquivo do `src/` muda (janela recarrega p
 
 - [x] Janela mínima com botão de microfone e área de conversa
 - [x] Núcleo texto → resposta (hora, clima via Open-Meteo, data e calcular) com function calling
-- [x] Voz push-to-talk offline (faster-whisper small pt-BR) + fala offline (Piper pt_BR)
+- [x] Voz push-to-talk offline (faster-whisper large-v3-turbo pt-BR) + fala offline (Piper pt_BR) — auto-endpoint por VAD
 - [ ] Spotify/player via `playerctl` (sem Premium)
 - [ ] Agenda do dia (Google Calendar, `calendar.readonly`)
 - [ ] Wake word (por último — opcional)

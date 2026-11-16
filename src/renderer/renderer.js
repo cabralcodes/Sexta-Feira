@@ -287,9 +287,9 @@ async function startListening() {
   micProcessor.connect(audioCtx.destination); // saída é silêncio (não escrevemos no buffer de saída)
 
   // VAD novo a cada sessão de escuta
-  vad = vadLib ? vadLib.createVAD({ frameMs: 256, hangMs: 1800 }) : null;
+  vad = vadLib ? vadLib.createVAD({ frameMs: 256, hangMs: 1300 }) : null;
   vadFired = false;
-  if (listeningText) listeningText.textContent = 'ouvindo… fale agora (~2s de silêncio encerra)';
+  if (listeningText) listeningText.textContent = 'ouvindo… fale agora (~1,3s de silêncio encerra)';
 
   micProcessor.onaudioprocess = (event) => {
     if (!isListening) return;
