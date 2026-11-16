@@ -2,7 +2,7 @@ const { app, BrowserWindow, ipcMain, screen, session } = require('electron');
 const path = require('path');
 const { reply } = require('./brain');
 const piper = require('./piper');
-const stt = require('./vosk-bridge');
+const stt = require('./stt');
 
 const WINDOW = { width: 400, height: 640, margin: 24 };
 
