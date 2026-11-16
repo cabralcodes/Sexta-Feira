@@ -25,6 +25,7 @@ const iconSpeakerOff = document.getElementById('icon-speaker-off');
 const btnMinimize = document.getElementById('btn-minimize');
 const btnClose = document.getElementById('btn-close');
 const listeningIndicator = document.getElementById('listening-indicator');
+const listeningText = document.getElementById('listening-text');
 const clockEl = document.getElementById('clock');
 const dateEl = document.getElementById('date');
 
@@ -157,6 +158,11 @@ let micProcessor = null;
 
 const STT_SAMPLE_RATE = 16000;
 
+// VAD: detecta o fim da fala (pausa de ~2s) e envia sozinho
+const vadLib = window.SextaVAD ?? null;
+let vad = null;
+let vadFired = false;
+
 // Preferência de voz (persistente)
 let voiceEnabled = localStorage.getItem('sexta-feira.voice') !== 'off';
 
@@ -255,7 +261,7 @@ async function startListening() {
 
   const status = await api.stt.status().catch(() => null);
   if (!status?.available) {
-    addMessage('system', 'Escuta offline não instalada. Rode uma vez: packaging/install-vosk.sh');
+    addMessage('system', 'Escuta offline não instalada. Rode uma vez: packaging/install-whisper.sh');
     return;
   }
 
@@ -280,11 +286,27 @@ async function startListening() {
   micSource.connect(micProcessor);
   micProcessor.connect(audioCtx.destination); // saída é silêncio (não escrevemos no buffer de saída)
 
+  // VAD novo a cada sessão de escuta
+  vad = vadLib ? vadLib.createVAD({ frameMs: 256, hangMs: 1800 }) : null;
+  vadFired = false;
+  if (listeningText) listeningText.textContent = 'ouvindo… fale agora (~2s de silêncio encerra)';
+
   micProcessor.onaudioprocess = (event) => {
     if (!isListening) return;
     const input32 = event.inputBuffer.getChannelData(0);
     const pcm = floatTo16BitPCM(input32);
     api.stt.chunk(pcm); // fire-and-forget
+
+    if (vad && !vadFired) {
+      const state = vad.frame(vadLib.rmsOf(input32), performance.now());
+      if (state === 'endpoint' || state === 'timeout' || state === 'max') {
+        vadFired = true;
+        if (state === 'endpoint' && listeningText) {
+          listeningText.textContent = 'entendi, já ouvi — deixa eu pensar…';
+        }
+        stopListening();
+      }
+    }
   };
 
   setListening(true);
