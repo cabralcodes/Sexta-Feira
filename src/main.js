@@ -1,0 +1,46 @@
+const { app, BrowserWindow, ipcMain, screen } = require('electron');
+const path = require('path');
+
+const WINDOW = { width: 400, height: 640, margin: 24 };
+
+function createWindow() {
+  const workArea = screen.getPrimaryDisplay().workArea;
+  const win = new BrowserWindow({
+    width: WINDOW.width,
+    height: WINDOW.height,
+    minWidth: 340,
+    minHeight: 480,
+    x: workArea.x + workArea.width - WINDOW.width - WINDOW.margin,
+    y: workArea.y + workArea.height - WINDOW.height - WINDOW.margin,
+    frame: false,
+    alwaysOnTop: true,
+    backgroundColor: '#0b0f17',
+    title: 'Sexta-Feira',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+
+  ipcMain.on('window:minimize', () => win.minimize());
+  ipcMain.on('window:close', () => win.close());
+  ipcMain.on('window:toggle-always-on-top', (event, value) => {
+    win.setAlwaysOnTop(Boolean(value));
+  });
+}
+
+app.whenReady().then(() => {
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});

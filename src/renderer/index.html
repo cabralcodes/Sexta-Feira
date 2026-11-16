@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:"
+  />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sexta-Feira</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Barra de título (arrastável) -->
+    <header class="titlebar">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2.4" />
+          <circle cx="16" cy="16" r="5.5" fill="currentColor" />
+        </svg>
+        <div class="brand-text">
+          <span class="brand-name">SEXTA-FEIRA</span>
+          <span class="brand-status"><span class="status-dot"></span>online</span>
+        </div>
+      </div>
+
+      <div class="window-controls">
+        <button id="btn-pin" class="icon-btn is-active" title="Manter sempre no topo" aria-pressed="true">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 17v5" />
+            <path d="M9 4h6l1 7 3 3H5l3-3 1-7z" />
+          </svg>
+        </button>
+        <button id="btn-minimize" class="icon-btn" title="Minimizar">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <line x1="6" y1="12" x2="18" y2="12" />
+          </svg>
+        </button>
+        <button id="btn-close" class="icon-btn icon-btn--danger" title="Fechar">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <line x1="6" y1="6" x2="18" y2="18" />
+            <line x1="18" y1="6" x2="6" y2="18" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Relógio / data -->
+    <div class="hud">
+      <span id="clock" class="hud-clock">--:--</span>
+      <span id="date" class="hud-date">…</span>
+    </div>
+
+    <!-- Área de conversa -->
+    <main id="conversation" class="conversation" aria-live="polite"></main>
+
+    <!-- Indicador de escuta -->
+    <div id="listening-indicator" class="listening-indicator" hidden>
+      <span class="wave"><span></span><span></span><span></span><span></span><span></span></span>
+      ouvindo… toque no microfone para parar
+    </div>
+
+    <!-- Compositor -->
+    <footer class="composer">
+      <input
+        id="input-message"
+        class="input"
+        type="text"
+        placeholder="Pergunte algo à Sexta-Feira…"
+        autocomplete="off"
+        spellcheck="false"
+        maxlength="500"
+      />
+      <button id="btn-mic" class="mic-btn" title="Falar (voz em breve)" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="9" y="2.5" width="6" height="12" rx="3" />
+          <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0" />
+          <line x1="12" y1="18" x2="12" y2="21.5" />
+          <line x1="9" y1="21.5" x2="15" y2="21.5" />
+        </svg>
+      </button>
+      <button id="btn-send" class="send-btn" title="Enviar">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M22 2 11 13" />
+          <path d="M22 2 15 22l-4-9-9-4 20-7z" />
+        </svg>
+      </button>
+    </footer>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

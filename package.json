@@ -13,5 +13,8 @@
     "ia",
     "pt-br"
   ],
-  "author": "Matheus Augusto"
+  "author": "Matheus Augusto",
+  "devDependencies": {
+    "electron": "^45.3.3"
+  }
 }
