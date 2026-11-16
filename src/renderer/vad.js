@@ -23,7 +23,7 @@
 
     const floor = opts.floor ?? 0.012;        // piso absoluto de energia (RMS 0..1)
     const ratio = opts.ratio ?? 3.0;          // limiar = ruído de fundo × ratio
-    const hangMs = opts.hangMs ?? 1800;       // silêncio para considerar a fala encerrada
+    const hangMs = opts.hangMs ?? 1300;       // silêncio para considerar a fala encerrada
     const minSpeechMs = opts.minSpeechMs ?? 350; // fala mínima para habilitar o endpoint
     const noSpeechTimeoutMs = opts.noSpeechTimeoutMs ?? 8000;
     const maxMs = opts.maxMs ?? 25000;
