@@ -29,13 +29,15 @@ npm start
 
 Push-to-talk **100% offline**: toque no microfone, fale ("que horas são") e a resposta chega por texto — e **falada**, se a voz estiver ativada (botão de alto-falante ao lado do pin; preferência salva).
 
-- **Escuta**: [Vosk](https://alphacephei.com/vosk) com o modelo `vosk-model-small-pt-0.3` (pt_BR, ~32 MB) rodando em um venv Python isolado, instalado sem sudo via `uv`. No terminal:
+- **Escuta**: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (modelo **small**, pt-BR, `int8` na CPU), no mesmo venv isolado. Instalação:
   ```bash
-  packaging/install-vosk.sh   # instala o módulo vosk + modelo pt-BR
+  packaging/install-vosk.sh      # cria o venv (fica para o vosk legado/fallback)
+  packaging/install-whisper.sh   # instala o faster-whisper + pré-baixa o modelo (~460 MB)
   ```
-  O microfone captura via `getUserMedia` → PCM 16 kHz → o processo principal alimenta o reconhecedor. (A rota antiga com `SpeechRecognition` foi abandonada: ela depende de rede e de chave Google que o Electron não tem.)
+  O microfone captura via `getUserMedia` → PCM 16 kHz → o processo principal transcreve no fim do push-to-talk.
+- **Trocar de motor** (sem mexer no código): `.env` → `SEXTA_FEIRA_STT_ENGINE=whisper` (padrão, offline) · `groq` (online, grátis, ~1000 req/dia; defina `GROQ_API_KEY` em console.groq.com/keys) · `vosk` (legado, mais rápido e menos preciso). O caminho do `groq` (modelo `whisper-large-v3-turbo`) está implementado mas **não testado** — sem uma chave no momento.
 - **Fala**: vozes do sistema (`speechSynthesis`) quando existem; senão o **Piper** (`packaging/install-piper.sh`).
-- **Limitação honesta**: o modelo pequeno pode perder palavras em frases longas — em comandos curtos ("que horas são", "vai chover amanhã") ele vai bem. Um modelo pt-BR maior existe, mas triplica o download e as exigências de CPU/RAM.
+- **Nota**: a escuta com `faster-whisper small` é bem melhor que o vosk-small em frases naturais; se um dia quiser mais precisão offline, suba `SEXTA_FEIRA_WHISPER_MODEL=medium` (~1,5 GB) — aguardado pela próxima etapa.
 
 ## Abrir como aplicativo
 
@@ -69,7 +71,7 @@ node -e "const t=require('./src/tools'); console.log(t.getHora(), t.getData(), t
 
 - [x] Janela mínima com botão de microfone e área de conversa
 - [x] Núcleo texto → resposta (hora, clima via Open-Meteo, data e calcular) com function calling
-- [x] Voz push-to-talk offline (Vosk pt-BR) + fala offline (Piper pt_BR)
+- [x] Voz push-to-talk offline (faster-whisper small pt-BR) + fala offline (Piper pt_BR)
 - [ ] Spotify/player via `playerctl` (sem Premium)
 - [ ] Agenda do dia (Google Calendar, `calendar.readonly`)
 - [ ] Wake word (por último — opcional)
@@ -84,8 +86,10 @@ src/
   tools.js             # ferramentas locais: hora, data, clima, calcular (Node puro)
   brain.js             # cérebro: fast-path local + LLM com function calling
   piper.js             # ponte com o Piper (TTS offline pt_BR) — fallback de fala
-  vosk-bridge.js       # ponte com a escuta offline (Vosk pt_BR, via venv isolado)
+  stt.js               # escuta pluggável: faster-whisper (padrão) | groq | vosk
+  vosk-bridge.js       # ponte legada com a escuta Vosk (fallback/opção)
   vosk_helper.py       # helper Python: recognizer Vosk, protocolo JSON-por-linha
+  whisper_helper.py    # helper Python: transcribe WAV via faster-whisper (sem PyAV)
   renderer/
     index.html         # interface
     styles.css         # tema dark
