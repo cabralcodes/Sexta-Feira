@@ -67,6 +67,10 @@ A resolução automática é: `SEXTA_FEIRA_PROVIDER` → Groq → Gemini → Oll
 node -e "const t=require('./src/tools'); console.log(t.getHora(), t.getData(), t.calcular('(3+4)*5'))"
 ```
 
+### Desenvolvimento
+
+O app **recarrega sozinho** quando um arquivo do `src/` muda (janela recarrega para interface; app reinicia para código principal). Para desligar: `SEXTA_FEIRA_NO_WATCH=1` no ambiente/.env. RAM: o Whisper e o Vosk descarregam sozinhos após 5 min sem uso; o Ollama mantém o modelo ~5 min — com `SEXTA_FEIRA_OLLAMA_UNLOAD=1` ele descarrega após **cada** resposta (economiza RAM, cobra ~2-5s de recarga por pergunta).
+
 ## Roadmap
 
 - [x] Janela mínima com botão de microfone e área de conversa

@@ -257,6 +257,18 @@ async function callLlm(text, provider) {
   return { reply: 'Pensei demais e não cheguei a uma resposta. Tente reformular.', via: `llm:${provider}` };
 }
 
+// Descarrega o modelo do Ollama (economiza RAM entre perguntas; custa ~2-5s de recarga)
+async function unloadOllama() {
+  const host = process.env.OLLAMA_HOST || 'http://127.0.0.1:11434';
+  const model = process.env.SEXTA_FEIRA_OLLAMA_MODEL || 'qwen3:4b-instruct-2507-q4_K_M';
+  await fetch(`${host}/api/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, keep_alive: 0, stream: false }),
+    signal: AbortSignal.timeout(5000),
+  });
+}
+
 /* ---------- Entrada pública ---------- */
 
 async function reply(text) {
@@ -270,7 +282,12 @@ async function reply(text) {
 
   const provider = resolveProvider();
   try {
-    return await callLlm(clean, provider);
+    const result = await callLlm(clean, provider);
+    if (provider === 'ollama' && process.env.SEXTA_FEIRA_OLLAMA_UNLOAD === '1') {
+      // fire-and-forget: descarrega o modelo após a resposta (economiza ~4 GB entre perguntas)
+      unloadOllama().catch(() => {});
+    }
+    return result;
   } catch (err) {
     const msg = String(err?.message ?? err).replace(/\s+/g, ' ').slice(0, 220);
     if (provider === 'ollama' && !process.env.GROQ_API_KEY && !process.env.GEMINI_API_KEY) {
