@@ -27,14 +27,15 @@ npm start
 
 ### Voz (etapa 3)
 
-Push-to-talk: toque no microfone, fale ("que horas são") e a resposta chega por texto — e **falada**, se a voz estiver ativada (botão de alto-falante ao lado do pin; preferência salva).
+Push-to-talk **100% offline**: toque no microfone, fale ("que horas são") e a resposta chega por texto — e **falada**, se a voz estiver ativada (botão de alto-falante ao lado do pin; preferência salva).
 
-- **Reconhecimento**: `SpeechRecognition` (`pt-BR`). No Linux desktop ele depende do serviço de fala do Chromium e de **internet**; sem conexão, o app avisa em vez de falhar calado.
-- **Fala**: usa as vozes do sistema (`speechSynthesis`) quando existem. Sem nenhuma voz instalada, rode uma vez:
+- **Escuta**: [Vosk](https://alphacephei.com/vosk) com o modelo `vosk-model-small-pt-0.3` (pt_BR, ~32 MB) rodando em um venv Python isolado, instalado sem sudo via `uv`. No terminal:
   ```bash
-  packaging/install-piper.sh   # instala o Piper + voz pt_BR-faber-medium offline (~65 MB)
+  packaging/install-vosk.sh   # instala o módulo vosk + modelo pt-BR
   ```
-  Nada além disso é necessário — nem sudo, nem pip. Para usar o caminho do sistema em vez do Piper: `sudo pacman -S espeak-ng`.
+  O microfone captura via `getUserMedia` → PCM 16 kHz → o processo principal alimenta o reconhecedor. (A rota antiga com `SpeechRecognition` foi abandonada: ela depende de rede e de chave Google que o Electron não tem.)
+- **Fala**: vozes do sistema (`speechSynthesis`) quando existem; senão o **Piper** (`packaging/install-piper.sh`).
+- **Limitação honesta**: o modelo pequeno pode perder palavras em frases longas — em comandos curtos ("que horas são", "vai chover amanhã") ele vai bem. Um modelo pt-BR maior existe, mas triplica o download e as exigências de CPU/RAM.
 
 ## Abrir como aplicativo
 
@@ -68,7 +69,7 @@ node -e "const t=require('./src/tools'); console.log(t.getHora(), t.getData(), t
 
 - [x] Janela mínima com botão de microfone e área de conversa
 - [x] Núcleo texto → resposta (hora, clima via Open-Meteo, data e calcular) com function calling
-- [x] Voz push-to-talk (`SpeechRecognition` pt-BR) + fala (speechSynthesis ou Piper offline pt_BR)
+- [x] Voz push-to-talk offline (Vosk pt-BR) + fala offline (Piper pt_BR)
 - [ ] Spotify/player via `playerctl` (sem Premium)
 - [ ] Agenda do dia (Google Calendar, `calendar.readonly`)
 - [ ] Wake word (por último — opcional)
@@ -83,6 +84,8 @@ src/
   tools.js             # ferramentas locais: hora, data, clima, calcular (Node puro)
   brain.js             # cérebro: fast-path local + LLM com function calling
   piper.js             # ponte com o Piper (TTS offline pt_BR) — fallback de fala
+  vosk-bridge.js       # ponte com a escuta offline (Vosk pt_BR, via venv isolado)
+  vosk_helper.py       # helper Python: recognizer Vosk, protocolo JSON-por-linha
   renderer/
     index.html         # interface
     styles.css         # tema dark

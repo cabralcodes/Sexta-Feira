@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, screen, session } = require('electron');
 const path = require('path');
 const { reply } = require('./brain');
 const piper = require('./piper');
+const stt = require('./vosk-bridge');
 
 const WINDOW = { width: 400, height: 640, margin: 24 };
 
@@ -48,6 +49,12 @@ function createWindow() {
     const input = typeof text === 'string' ? text.slice(0, 600) : '';
     return piper.say(input);
   });
+
+  // Escuta offline (Vosk, pt_BR): start/chunk/stop
+  ipcMain.handle('stt:status', () => stt.status());
+  ipcMain.handle('stt:start', async () => stt.start());
+  ipcMain.handle('stt:chunk', async (_event, bytes) => stt.chunk(bytes));
+  ipcMain.handle('stt:stop', async () => stt.stop());
 }
 
 app.whenReady().then(() => {
