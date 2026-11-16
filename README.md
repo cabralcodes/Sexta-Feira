@@ -25,6 +25,16 @@ npm install
 npm start
 ```
 
+## Abrir como aplicativo
+
+Instale o atalho (uma vez só) — depois é só procurar por **Sexta-Feira** no menu de aplicativos, clicar no atalho da Área de trabalho ou digitar `sexta-feira`:
+
+```bash
+packaging/install-desktop.sh
+```
+
+O script cria `~/.local/bin/sexta-feira`, a entrada `.desktop` no menu (Utilitários) e um ícone na Área de trabalho. Não gera binário nem mexe no sistema; para desinstalar: apague esses três arquivos.
+
 ## Configuração (opcional)
 
 Sem nenhuma chave, o núcleo responde o básico na hora (hora, data, contas — tudo local) e o clima via Open-Meteo. O clima usa sua localização automaticamente (geolocalização por IP, cache de 24h em `~/.config/sexta-feira/location.json`); para forçar outra cidade, defina `SEXTA_FEIRA_CITY` no `.env` (nome ou `lat,lon`). Para conversa livre com function calling, copie `.env.example` para `.env` e escolha um caminho:
