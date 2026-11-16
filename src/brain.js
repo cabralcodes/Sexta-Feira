@@ -56,12 +56,16 @@ async function fastPath(text) {
   }
 
   // Clima / temperatura
-  if (/(clima|temperatura|que tempo|vai chover|chove hoje|previsão do tempo)/i.test(t)) {
-    const cityMatch = t.match(/(?:em|na|no|de|para)\s+([a-zà-ÿ][a-zà-ÿ\s.'-]{1,60})/i);
+  if (/(clima|temperatura|que tempo|vai chover|chove hoje|previsão do tempo|calor|frio)/i.test(t)) {
+    const cityMatch = t.match(/(?:em|na|no|de|para)\s+([a-zà-ÿ][a-zà-ÿ\s.'-]{1,80})/i);
     let cidade;
     if (cityMatch) {
-      const candidate = cityMatch[1].trim().replace(/[?!.,]+$/, '');
-      if (!/^(hoje|agora|amanhã|aí)$/i.test(candidate)) cidade = candidate;
+      // Corta palavras temporais no fim ("clima em Curitiba agora mesmo")
+      const candidate = cityMatch[1]
+        .split(/\s+(?:neste|nesse|nessa|no momento|hoje|agora|agora mesmo|amanhã|aí)\b/i)[0]
+        .replace(/[?!.,]+$/, '')
+        .trim();
+      if (candidate.length >= 2 && !/^(hoje|agora|amanhã|aí)$/i.test(candidate)) cidade = candidate;
     }
     try {
       return await getClima(cidade);
