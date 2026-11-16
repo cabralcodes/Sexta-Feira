@@ -70,7 +70,7 @@
     <!-- Indicador de escuta -->
     <div id="listening-indicator" class="listening-indicator" hidden>
       <span class="wave"><span></span><span></span><span></span><span></span><span></span></span>
-      ouvindo… fale agora (toque no microfone para parar)
+      <span id="listening-text">ouvindo… fale agora (toque no microfone para parar)</span>
     </div>
 
     <!-- Compositor -->
@@ -101,6 +101,7 @@
     </footer>
   </div>
 
+  <script src="vad.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>
