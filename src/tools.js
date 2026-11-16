@@ -1,0 +1,224 @@
+'use strict';
+
+// Ferramentas locais da Sexta-Feira.
+// Este módulo é Node puro (sem Electron) para poder ser testado no terminal:
+//   node -e "console.log(require('./src/tools').calcular('2+2'))"
+
+const WMO = {
+  0: 'céu limpo', 1: 'predominantemente limpo', 2: 'parcialmente nublado', 3: 'nublado',
+  45: 'neblina', 48: 'neblina com geada',
+  51: 'garoa fraca', 53: 'garoa moderada', 55: 'garoa forte',
+  56: 'garoa congelante fraca', 57: 'garoa congelante forte',
+  61: 'chuva fraca', 63: 'chuva moderada', 65: 'chuva forte',
+  66: 'chuva congelante fraca', 67: 'chuva congelante forte',
+  71: 'neve fraca', 73: 'neve moderada', 75: 'neve forte', 77: 'grãos de neve',
+  80: 'pancadas fracas', 81: 'pancadas moderadas', 82: 'pancadas fortes',
+  85: 'pancadas de neve fracas', 86: 'pancadas de neve fortes',
+  95: 'trovoada', 96: 'trovoada com granizo', 99: 'trovoada com granizo forte',
+};
+
+function getHora() {
+  const hora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  return `São ${hora}.`;
+}
+
+function getData() {
+  const dia = new Date().toLocaleDateString('pt-BR', {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+  });
+  return `Hoje é ${dia}.`;
+}
+
+async function geocodeCity(city) {
+  // 1) Open-Meteo Geocoding (endpoint principal)
+  try {
+    const res = await fetch(
+      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=pt&format=json`,
+      { signal: AbortSignal.timeout(6000) }
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const geo = await res.json();
+    const loc = geo?.results?.[0];
+    if (loc) {
+      return {
+        name: loc.admin1 ? `${loc.name}/${loc.admin1}` : loc.name,
+        country: loc.country_code ?? loc.country,
+        latitude: loc.latitude,
+        longitude: loc.longitude,
+      };
+    }
+  } catch {
+    // endpoint inacessível nesta rede — cai para o fallback
+  }
+
+  // 2) Nominatim (OpenStreetMap) — fallback gratuito, requer User-Agent
+  const res = await fetch(
+    `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(city)}&format=json&accept-language=pt-BR&limit=1&addressdetails=1`,
+    {
+      headers: { 'User-Agent': 'sexta-feira-mvp/0.1.0 (assistente pessoal)' },
+      signal: AbortSignal.timeout(6000),
+    }
+  );
+  if (!res.ok) throw new Error(`geocodificação falhou (HTTP ${res.status})`);
+  const results = await res.json();
+  const loc = Array.isArray(results) ? results[0] : null;
+  if (!loc) return null;
+  const addr = loc.address ?? {};
+  const name = addr.city ?? addr.town ?? addr.village ?? loc.name ?? city;
+  return {
+    name: addr.state ? `${name}/${addr.state}` : name,
+    country: (addr.country_code ?? '').toUpperCase() || addr.country || '',
+    latitude: parseFloat(loc.lat),
+    longitude: parseFloat(loc.lon),
+  };
+}
+
+async function getClima(cidade) {
+  const city = (cidade && String(cidade).trim())
+    || process.env.SEXTA_FEIRA_CITY
+    || 'São Paulo';
+
+  const loc = await geocodeCity(city);
+  if (!loc) return `Não encontrei a cidade "${city}". Tente outra ortografia?`;
+
+  const wxRes = await fetch(
+    `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}`
+    + '&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&timezone=auto',
+    { signal: AbortSignal.timeout(6000) }
+  );
+  if (!wxRes.ok) throw new Error(`previsão falhou (HTTP ${wxRes.status})`);
+  const wx = await wxRes.json();
+  const c = wx?.current;
+  if (!c) throw new Error('resposta de clima sem dados atuais');
+
+  const condicao = WMO[c.weather_code] ?? `condição ${c.weather_code}`;
+  return (
+    `${loc.name} (${loc.country}): ${Math.round(c.temperature_2m)}°C `
+    + `(sensação ${Math.round(c.apparent_temperature)}°C), ${condicao}, `
+    + `umidade ${c.relative_humidity_2m}%, vento ${Math.round(c.wind_speed_10m)} km/h.`
+  );
+}
+
+/* ---------- Calculadora segura (sem eval) ---------- */
+
+function tokenize(expr) {
+  const src = String(expr)
+    .trim()
+    .replace(/×/g, '*').replace(/÷/g, '/').replace(/,/g, '.')
+    .replace(/\s+/g, '')
+    .replace(/x/gi, '*');
+
+  const re = /(\d+(?:\.\d+)?|[+\-*/%^()])/g;
+  const tokens = [];
+  let m;
+  let lastIndex = 0;
+  while ((m = re.exec(src)) !== null) {
+    if (m.index !== lastIndex) return null; // caractere inválido no meio
+    tokens.push(m[0]);
+    lastIndex = m.index + m[0].length;
+  }
+  if (lastIndex !== src.length || src.length === 0) return null;
+  return tokens;
+}
+
+const PRECEDENCE = { '+': 1, '-': 1, '*': 2, '/': 2, '%': 2, '^': 3, 'u-': 4 };
+const RIGHT_ASSOC = new Set(['^', 'u-']);
+
+function toRpn(tokens) {
+  const output = [];
+  const ops = [];
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+
+    if (/^\d/.test(tok)) { output.push(tok); continue; }
+
+    if (tok === '(') { ops.push(tok); continue; }
+    if (tok === ')') {
+      while (ops.length && ops[ops.length - 1] !== '(') output.push(ops.pop());
+      if (!ops.length) return null; // parêntese sem abertura
+      ops.pop();
+      continue;
+    }
+
+    let op = tok;
+    const prev = tokens[i - 1];
+    const isUnary =
+      (op === '-' || op === '+') &&
+      (i === 0 || (prev && '(+-*/%^'.includes(prev)));
+    if (isUnary) {
+      if (op === '+') continue; // "+5" é só 5
+      op = 'u-';
+    }
+
+    while (
+      ops.length &&
+      ops[ops.length - 1] !== '(' &&
+      (PRECEDENCE[ops[ops.length - 1]] > PRECEDENCE[op]
+        || (PRECEDENCE[ops[ops.length - 1]] === PRECEDENCE[op] && !RIGHT_ASSOC.has(op)))
+    ) {
+      output.push(ops.pop());
+    }
+    ops.push(op);
+  }
+
+  while (ops.length) {
+    const op = ops.pop();
+    if (op === '(') return null; // parêntese sem fechamento
+    output.push(op);
+  }
+  return output;
+}
+
+function evalRpn(rpn) {
+  const stack = [];
+  for (const tok of rpn) {
+    if (/^\d/.test(tok)) { stack.push(parseFloat(tok)); continue; }
+
+    if (tok === 'u-') {
+      if (stack.length < 1) return NaN;
+      stack.push(-stack.pop());
+      continue;
+    }
+
+    if (stack.length < 2) return NaN;
+    const b = stack.pop();
+    const a = stack.pop();
+    switch (tok) {
+      case '+': stack.push(a + b); break;
+      case '-': stack.push(a - b); break;
+      case '*': stack.push(a * b); break;
+      case '/': if (b === 0) throw new Error('divisão por zero'); stack.push(a / b); break;
+      case '%': if (b === 0) throw new Error('divisão por zero'); stack.push(a % b); break;
+      case '^': stack.push(Math.pow(a, b)); break;
+      default: return NaN;
+    }
+  }
+  return stack.length === 1 ? stack[0] : NaN;
+}
+
+function calcular(expression) {
+  const original = String(expression ?? '').trim();
+  if (!original) return 'Diga o que devo calcular. Ex.: "quanto é 128 / 8".';
+
+  const tokens = tokenize(original);
+  if (!tokens) return `Não consegui entender a expressão "${original}". Use números e + − × ÷ ^ % ( ).`;
+
+  const rpn = toRpn(tokens);
+  if (!rpn) return `Parênteses desbalanceados em "${original}".`;
+
+  let result;
+  try {
+    result = evalRpn(rpn);
+  } catch (err) {
+    return `Conta inválida: ${err.message}.`;
+  }
+  if (typeof result !== 'number' || Number.isNaN(result) || !Number.isFinite(result)) {
+    return `Não consegui resolver "${original}".`;
+  }
+
+  const pretty = parseFloat(result.toPrecision(12)).toLocaleString('pt-BR', { maximumFractionDigits: 6 });
+  return `${original} = ${pretty}`;
+}
+
+module.exports = { getHora, getData, getClima, calcular };
