@@ -27,7 +27,7 @@ npm start
 
 ## Configuração (opcional)
 
-Sem nenhuma chave, o núcleo responde o básico na hora (hora, data, contas — tudo local) e o clima via Open-Meteo. Para conversa livre com function calling, copie `.env.example` para `.env` e escolha um caminho:
+Sem nenhuma chave, o núcleo responde o básico na hora (hora, data, contas — tudo local) e o clima via Open-Meteo. O clima usa sua localização automaticamente (geolocalização por IP, cache de 24h em `~/.config/sexta-feira/location.json`); para forçar outra cidade, defina `SEXTA_FEIRA_CITY` no `.env` (nome ou `lat,lon`). Para conversa livre com function calling, copie `.env.example` para `.env` e escolha um caminho:
 
 | Caminho | Custo | Como ativar |
 |---|---|---|
