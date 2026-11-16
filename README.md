@@ -2,7 +2,7 @@
 
 Assistente pessoal de desktop inspirado no [Kobi](https://hiagorzandonadi.github.io/kobi), construído do zero como MVP usando apenas serviços e ferramentas gratuitas.
 
-**Status:** em desenvolvimento — etapa 1 (interface) concluída.
+**Status:** em desenvolvimento — etapas 1 (interface) e 2 (núcleo texto → resposta) concluídas.
 
 ## Objetivo do MVP
 
@@ -25,10 +25,28 @@ npm install
 npm start
 ```
 
+## Configuração (opcional)
+
+Sem nenhuma chave, o núcleo responde o básico na hora (hora, data, contas — tudo local) e o clima via Open-Meteo. Para conversa livre com function calling, copie `.env.example` para `.env` e escolha um caminho:
+
+| Caminho | Custo | Como ativar |
+|---|---|---|
+| **Ollama local** (recomendado: 100% offline) | grátis | `ollama pull qwen3:4b-instruct-2507-q4_K_M` (modelo escolhido via [llmfit](https://github.com/AlexsJones/llmfit) para RX 7600 8GB + 15GB RAM) |
+| **Groq** | grátis (~30 req/min) | defina `GROQ_API_KEY` no `.env` |
+| **Gemini Flash-Lite** | grátis | defina `GEMINI_API_KEY` no `.env` (conteúdo grátis pode treinar o Google) |
+
+A resolução automática é: `SEXTA_FEIRA_PROVIDER` → Groq → Gemini → Ollama. As ferramentas (`hora`, `data`, `clima`, `calcular`) são chamadas pelo modelo via *function calling*.
+
+### Testando as ferramentas no terminal
+
+```bash
+node -e "const t=require('./src/tools'); console.log(t.getHora(), t.getData(), t.calcular('(3+4)*5'))"
+```
+
 ## Roadmap
 
 - [x] Janela mínima com botão de microfone e área de conversa
-- [ ] Núcleo texto → resposta (hora, clima, calcular)
+- [x] Núcleo texto → resposta (hora, clima via Open-Meteo, data e calcular) com function calling
 - [ ] Voz: push-to-talk + síntese de fala
 - [ ] Spotify/player via `playerctl` (sem Premium)
 - [ ] Agenda do dia (Google Calendar, `calendar.readonly`)
@@ -38,8 +56,11 @@ npm start
 
 ```
 src/
-  main.js              # processo principal do Electron
+  main.js              # processo principal do Electron (+ IPC brain:send)
   preload.js           # contextBridge (APIs expostas ao renderer)
+  env.js               # carregador mínimo de .env (sem dependência)
+  tools.js             # ferramentas locais: hora, data, clima, calcular (Node puro)
+  brain.js             # cérebro: fast-path local + LLM com function calling
   renderer/
     index.html         # interface
     styles.css         # tema dark

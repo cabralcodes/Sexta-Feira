@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, screen } = require('electron');
 const path = require('path');
+const { reply } = require('./brain');
 
 const WINDOW = { width: 400, height: 640, margin: 24 };
 
@@ -30,6 +31,12 @@ function createWindow() {
   ipcMain.on('window:close', () => win.close());
   ipcMain.on('window:toggle-always-on-top', (event, value) => {
     win.setAlwaysOnTop(Boolean(value));
+  });
+
+  // Núcleo: texto → resposta (fast-path local ou LLM com function calling)
+  ipcMain.handle('brain:send', async (_event, text) => {
+    const input = typeof text === 'string' ? text.slice(0, 1000) : '';
+    return reply(input);
   });
 }
 
