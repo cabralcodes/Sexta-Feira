@@ -1,0 +1,20 @@
+# Dependências
+node_modules/
+
+# Segredos — nunca commitar
+.env
+.env.*
+*.key
+
+# Build / empacotamento
+dist/
+out/
+release/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Sistema
+.DS_Store
+Thumbs.db

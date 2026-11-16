@@ -1,0 +1,17 @@
+{
+  "name": "sexta-feira",
+  "version": "0.1.0",
+  "description": "Sexta-Feira — assistente pessoal de desktop (MVP inspirado no Kobi)",
+  "main": "src/main.js",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron ."
+  },
+  "keywords": [
+    "assistente",
+    "electron",
+    "ia",
+    "pt-br"
+  ],
+  "author": "Matheus Augusto"
+}
