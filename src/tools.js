@@ -75,6 +75,43 @@ async function geocodeCity(city) {
   };
 }
 
+// Resolve a localização consultada: cidade/coords explícitas no argumento ou no .env
+// (SEXTA_FEIRA_CITY) > detecção automática por IP (cache 24h, em location.js) > São Paulo.
+async function resolveLocation(cidade) {
+  const forced = (cidade && String(cidade).trim()) || process.env.SEXTA_FEIRA_CITY;
+
+  if (forced && forced.trim()) {
+    const value = forced.trim();
+    const coord = value.match(/^(-?\d+(?:[.,]\d+)?)\s*,\s*(-?\d+(?:[.,]\d+)?)$/);
+    if (coord) {
+      return {
+        name: '',
+        country: '',
+        latitude: parseFloat(coord[1].replace(',', '.')),
+        longitude: parseFloat(coord[2].replace(',', '.')),
+      };
+    }
+    return geocodeCity(value); // null se a cidade não existir
+  }
+
+  const detected = await detectLocation();
+  if (detected) {
+    const name = detected.region ? `${detected.city}/${detected.region}` : detected.city;
+    return {
+      name,
+      country: detected.country,
+      latitude: detected.latitude,
+      longitude: detected.longitude,
+    };
+  }
+
+  return geocodeCity('São Paulo');
+}
+
+function locationLabel(loc) {
+  return loc.name ? `${loc.name} (${loc.country})` : 'local definido por você';
+}
+
 async function weatherForCoords({ name, country, latitude, longitude }) {
   const wxRes = await fetch(
     `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}`
@@ -97,41 +134,107 @@ async function weatherForCoords({ name, country, latitude, longitude }) {
 
 async function getClima(cidade) {
   const forced = (cidade && String(cidade).trim()) || process.env.SEXTA_FEIRA_CITY;
-
-  // 1) Local forçado pelo usuário (.env SEXTA_FEIRA_CITY): cidade ou "lat,lon"
-  if (forced && forced.trim()) {
-    const value = forced.trim();
-    const coord = value.match(/^(-?\d+(?:[.,]\d+)?)\s*,\s*(-?\d+(?:[.,]\d+)?)$/);
-    if (coord) {
-      return weatherForCoords({
-        name: '',
-        country: '',
-        latitude: parseFloat(coord[1].replace(',', '.')),
-        longitude: parseFloat(coord[2].replace(',', '.')),
-      });
-    }
-
-    const loc = await geocodeCity(value);
-    if (!loc) return `Não encontrei a cidade "${value}". Tente outra ortografia?`;
-    return weatherForCoords(loc);
+  const loc = await resolveLocation(cidade);
+  if (!loc) {
+    return `Não encontrei a cidade "${String(forced ?? cidade).trim()}". Tente outra ortografia?`;
   }
-
-  // 2) Padrão: detecção automática (geolocalização por IP, cache de 24h)
-  const detected = await detectLocation();
-  if (detected) {
-    const name = detected.region ? `${detected.city}/${detected.region}` : detected.city;
-    return weatherForCoords({
-      name,
-      country: detected.country,
-      latitude: detected.latitude,
-      longitude: detected.longitude,
-    });
-  }
-
-  // 3) Último recurso: sem rede/detecção, cai para São Paulo
-  const loc = await geocodeCity('São Paulo');
-  if (!loc) return 'Não consegui detectar sua localização e nem buscar o clima de São Paulo. Verifique a internet.';
   return weatherForCoords(loc);
+}
+
+/* ---------- Previsão (hoje/amanhã, chance de chuva) ---------- */
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const wmoDay = (code) => WMO[code] ?? `condição ${code}`;
+
+async function getPrevisao({ cidade, quando = 'ambos' } = {}) {
+  if (!['hoje', 'amanha', 'ambos'].includes(quando)) quando = 'ambos';
+
+  const forced = (cidade && String(cidade).trim()) || process.env.SEXTA_FEIRA_CITY;
+  const loc = await resolveLocation(cidade);
+  if (!loc) {
+    return `Não encontrei a cidade "${String(forced ?? cidade).trim()}". Tente outra ortografia?`;
+  }
+  const label = locationLabel(loc);
+
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}`
+    + '&current=temperature_2m,weather_code'
+    + '&hourly=temperature_2m,precipitation_probability,weather_code'
+    + '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum'
+    + '&forecast_days=3&timezone=auto';
+  const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+  if (!res.ok) throw new Error(`previsão falhou (HTTP ${res.status})`);
+  const wx = await res.json();
+
+  // Hora/data LOCAL no ponto consultado (usa o offset retornado pelo Open-Meteo)
+  const offset = wx?.utc_offset_seconds ?? 0;
+  const localNow = new Date(Date.now() + offset * 1000);
+  const localDateStr = `${localNow.getUTCFullYear()}-${pad2(localNow.getUTCMonth() + 1)}-${pad2(localNow.getUTCDate())}`;
+  const localHour = localNow.getUTCHours();
+
+  const daily = wx?.daily ?? {};
+  const hourly = wx?.hourly ?? {};
+  const dIdx = Array.isArray(daily.time) ? daily.time.indexOf(localDateStr) : -1;
+
+  function daySummary(i) {
+    if (i < 0 || !Array.isArray(daily.time) || i >= daily.time.length) return null;
+    return {
+      max: Math.round(daily.temperature_2m_max[i]),
+      min: Math.round(daily.temperature_2m_min[i]),
+      cond: wmoDay(daily.weather_code[i]),
+      rainMax: daily.precipitation_probability_max?.[i] ?? null,
+      rainMm: typeof daily.precipitation_sum?.[i] === 'number' ? daily.precipitation_sum[i] : null,
+    };
+  }
+
+  // Pico de chuva no restante de hoje (hora local para a frente)
+  function restOfDayPeak() {
+    if (!Array.isArray(hourly.time)) return null;
+    let peak = null;
+    for (let i = 0; i < hourly.time.length; i++) {
+      if (!String(hourly.time[i]).startsWith(localDateStr)) continue;
+      const h = parseInt(String(hourly.time[i]).slice(11, 13), 10);
+      if (Number.isNaN(h) || h < localHour) continue;
+      const prob = hourly.precipitation_probability?.[i];
+      if (prob == null) continue;
+      if (!peak || prob > peak.prob) peak = { hour: h, prob };
+    }
+    return peak;
+  }
+
+  function fmtDay(d, prefix) {
+    const parts = [`${prefix}: máx ${d.max}°C / mín ${d.min}°C, ${d.cond}`];
+    if (d.rainMax != null) parts.push(`chance de chuva de até ${d.rainMax}%`);
+    if (d.rainMm != null && d.rainMm > 0) {
+      parts.push(`~${d.rainMm.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mm`);
+    }
+    return parts.join(', ') + '.';
+  }
+
+  const hoje = dIdx >= 0 ? daySummary(dIdx) : null;
+  const amanha = dIdx >= 0 ? daySummary(dIdx + 1) : null;
+
+  const lines = [`${label}:`];
+  if ((quando === 'hoje' || quando === 'ambos') && hoje) {
+    let line = fmtDay(hoje, 'Hoje');
+    const nowTemp = wx?.current?.temperature_2m;
+    const nowCode = wx?.current?.weather_code;
+    if (nowTemp != null && nowCode != null) {
+      line += ` Agora: ${Math.round(nowTemp)}°C, ${wmoDay(nowCode)}.`;
+    }
+    const peak = restOfDayPeak();
+    if (peak && peak.prob >= 10) {
+      line += ` Para o restante do dia, o pico de chuva é de ${peak.prob}% por volta das ${pad2(peak.hour)}h.`;
+    } else if (peak) {
+      line += ' Para o restante do dia, chuva pouco provável.';
+    }
+    lines.push(line);
+  }
+  if ((quando === 'amanha' || quando === 'ambos') && amanha) {
+    lines.push(fmtDay(amanha, 'Amanhã'));
+  }
+
+  if (lines.length === 1) return 'Não consegui obter a previsão agora. Tente em instantes.';
+  return lines.join('\n');
 }
 
 /* ---------- Calculadora segura (sem eval) ---------- */
@@ -256,4 +359,4 @@ function calcular(expression) {
   return `${original} = ${pretty}`;
 }
 
-module.exports = { getHora, getData, getClima, calcular };
+module.exports = { getHora, getData, getClima, getPrevisao, calcular };
