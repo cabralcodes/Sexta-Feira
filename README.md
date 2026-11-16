@@ -2,7 +2,7 @@
 
 Assistente pessoal de desktop inspirado no [Kobi](https://hiagorzandonadi.github.io/kobi), construído do zero como MVP usando apenas serviços e ferramentas gratuitas.
 
-**Status:** em desenvolvimento — etapas 1 (interface) e 2 (núcleo texto → resposta) concluídas.
+**Status:** em desenvolvimento — etapas 1 (interface), 2 (núcleo texto → resposta) e 3 (voz) concluídas.
 
 ## Objetivo do MVP
 
@@ -24,6 +24,17 @@ Assistente pessoal de desktop inspirado no [Kobi](https://hiagorzandonadi.github
 npm install
 npm start
 ```
+
+### Voz (etapa 3)
+
+Push-to-talk: toque no microfone, fale ("que horas são") e a resposta chega por texto — e **falada**, se a voz estiver ativada (botão de alto-falante ao lado do pin; preferência salva).
+
+- **Reconhecimento**: `SpeechRecognition` (`pt-BR`). No Linux desktop ele depende do serviço de fala do Chromium e de **internet**; sem conexão, o app avisa em vez de falhar calado.
+- **Fala**: usa as vozes do sistema (`speechSynthesis`) quando existem. Sem nenhuma voz instalada, rode uma vez:
+  ```bash
+  packaging/install-piper.sh   # instala o Piper + voz pt_BR-faber-medium offline (~65 MB)
+  ```
+  Nada além disso é necessário — nem sudo, nem pip. Para usar o caminho do sistema em vez do Piper: `sudo pacman -S espeak-ng`.
 
 ## Abrir como aplicativo
 
@@ -57,7 +68,7 @@ node -e "const t=require('./src/tools'); console.log(t.getHora(), t.getData(), t
 
 - [x] Janela mínima com botão de microfone e área de conversa
 - [x] Núcleo texto → resposta (hora, clima via Open-Meteo, data e calcular) com function calling
-- [ ] Voz: push-to-talk + síntese de fala
+- [x] Voz push-to-talk (`SpeechRecognition` pt-BR) + fala (speechSynthesis ou Piper offline pt_BR)
 - [ ] Spotify/player via `playerctl` (sem Premium)
 - [ ] Agenda do dia (Google Calendar, `calendar.readonly`)
 - [ ] Wake word (por último — opcional)
@@ -71,6 +82,7 @@ src/
   env.js               # carregador mínimo de .env (sem dependência)
   tools.js             # ferramentas locais: hora, data, clima, calcular (Node puro)
   brain.js             # cérebro: fast-path local + LLM com function calling
+  piper.js             # ponte com o Piper (TTS offline pt_BR) — fallback de fala
   renderer/
     index.html         # interface
     styles.css         # tema dark

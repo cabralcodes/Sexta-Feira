@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:"
+    content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' file:"
   />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sexta-Feira</title>
@@ -26,6 +26,18 @@
       </div>
 
       <div class="window-controls">
+        <button id="btn-speaker" class="icon-btn is-active" title="Voz da Sexta-Feira (ligar/desligar)" aria-pressed="true">
+          <svg id="icon-speaker-on" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/>
+            <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+            <path d="M18.4 5.6a9 9 0 0 1 0 12.8" />
+          </svg>
+          <svg id="icon-speaker-off" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" hidden>
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/>
+            <line x1="23" y1="9" x2="17" y2="15" />
+            <line x1="17" y1="9" x2="23" y2="15" />
+          </svg>
+        </button>
         <button id="btn-pin" class="icon-btn is-active" title="Manter sempre no topo" aria-pressed="true">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 17v5" />
@@ -58,7 +70,7 @@
     <!-- Indicador de escuta -->
     <div id="listening-indicator" class="listening-indicator" hidden>
       <span class="wave"><span></span><span></span><span></span><span></span><span></span></span>
-      ouvindo… toque no microfone para parar
+      ouvindo… fale agora (toque no microfone para parar)
     </div>
 
     <!-- Compositor -->
@@ -72,7 +84,7 @@
         spellcheck="false"
         maxlength="500"
       />
-      <button id="btn-mic" class="mic-btn" title="Falar (voz em breve)" aria-pressed="false">
+      <button id="btn-mic" class="mic-btn" title="Falar com a Sexta-Feira (push-to-talk)" aria-pressed="false">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <rect x="9" y="2.5" width="6" height="12" rx="3" />
           <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0" />

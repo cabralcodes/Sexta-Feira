@@ -1,6 +1,7 @@
-const { app, BrowserWindow, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, session } = require('electron');
 const path = require('path');
 const { reply } = require('./brain');
+const piper = require('./piper');
 
 const WINDOW = { width: 400, height: 640, margin: 24 };
 
@@ -23,6 +24,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      autoplayPolicy: 'no-user-gesture-required', // <audio> toca sem gesto prévio (respostas faladas)
     },
   });
 
@@ -39,9 +41,21 @@ function createWindow() {
     const input = typeof text === 'string' ? text.slice(0, 1000) : '';
     return reply(input);
   });
+
+  // Voz (fallback Piper): status + sintetizar fala em arquivo WAV
+  ipcMain.handle('voice:status', () => piper.status());
+  ipcMain.handle('voice:say', async (_event, text) => {
+    const input = typeof text === 'string' ? text.slice(0, 600) : '';
+    return piper.say(input);
+  });
 }
 
 app.whenReady().then(() => {
+  // Permite apenas a permissão de microfone ('media'); tudo o mais é negado
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+    callback(permission === 'media');
+  });
+
   createWindow();
 
   app.on('activate', () => {
