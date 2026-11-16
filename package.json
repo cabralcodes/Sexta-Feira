@@ -16,5 +16,8 @@
   "author": "Matheus Augusto",
   "devDependencies": {
     "electron": "^45.3.3"
+  },
+  "dependencies": {
+    "openai": "^7.57.0"
   }
 }

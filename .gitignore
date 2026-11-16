@@ -4,6 +4,7 @@ node_modules/
 # Segredos — nunca commitar
 .env
 .env.*
+!.env.example
 *.key
 
 # Build / empacotamento

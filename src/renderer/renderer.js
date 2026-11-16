@@ -29,17 +29,11 @@ const EMPTY_STATE_HTML = `
       <circle cx="16" cy="16" r="5.5" fill="currentColor"/>
     </svg>
     <p>Olá. Eu sou a <strong>Sexta-Feira</strong>, sua assistente pessoal.<br>
-    Ainda estou em fase inicial — por enquanto converso por texto.</p>
+    Pergunte pelas horas, a data, o clima ou me mande fazer uma conta.</p>
   </div>`;
 
-const PLACEHOLDER_REPLIES = [
-  'Recebi sua mensagem. Meu cérebro de verdade chega na próxima etapa do desenvolvimento — por enquanto eu só aponto na direção certa.',
-  'Entendi. Ainda não tenho o cérebro conectado (isso vem no passo 2: núcleo texto → resposta). Mas a interface já está de pé.',
-  'Anotado. Quando o núcleo de IA estiver pronto, vou responder de verdade — e depois vou até falar.',
-];
-
-let placeholderReplyIndex = 0;
 let isListening = false;
+let isBusy = false;
 
 /* ---------- Utilitários de UI ---------- */
 
@@ -52,13 +46,44 @@ function scrollToBottom() {
   conversation.scrollTop = conversation.scrollHeight;
 }
 
-function addMessage(role, text) {
+function metaLabel(via) {
+  if (via === 'local') return 'resposta instantânea · sem IA';
+  if (via === 'fallback') return 'básica · sem IA configurada';
+  if (via && via.startsWith('llm:')) return `IA · ${via.slice(4)} · function calling`;
+  return '';
+}
+
+function addMessage(role, text, via) {
   clearEmptyState();
   const bubble = document.createElement('div');
   bubble.className = `msg msg--${role}`;
-  bubble.textContent = text; // textContent escapa HTML — seguro contra injeção
+
+  const body = document.createElement('span');
+  body.className = 'msg-body';
+  body.textContent = text; // textContent escapa HTML — seguro contra injeção
+  bubble.appendChild(body);
+
+  const label = metaLabel(via);
+  if (label && role === 'assistant') {
+    const meta = document.createElement('span');
+    meta.className = 'msg-meta';
+    meta.textContent = label;
+    bubble.appendChild(meta);
+  }
+
   conversation.appendChild(bubble);
   scrollToBottom();
+  return bubble;
+}
+
+function addThinkingBubble() {
+  clearEmptyState();
+  const bubble = document.createElement('div');
+  bubble.className = 'msg msg--assistant msg--thinking';
+  bubble.innerHTML = '<span class="dot"></span><span class="dot"></span><span class="dot"></span>';
+  conversation.appendChild(bubble);
+  scrollToBottom();
+  return bubble;
 }
 
 /* ---------- HUD: relógio e data ---------- */
@@ -78,19 +103,31 @@ updateHud();
 
 /* ---------- Envio de mensagem ---------- */
 
-function sendMessage() {
+async function sendMessage() {
   const text = input.value.trim();
-  if (!text) return;
+  if (!text || isBusy) return;
 
   addMessage('user', text);
   input.value = '';
-  input.focus();
+  isBusy = true;
+  btnSend.disabled = true;
 
-  const reply = PLACEHOLDER_REPLIES[placeholderReplyIndex % PLACEHOLDER_REPLIES.length];
-  placeholderReplyIndex += 1;
-
-  // Pequena latência para sensação de resposta natural
-  setTimeout(() => addMessage('assistant', reply), 600 + Math.random() * 500);
+  const thinking = addThinkingBubble();
+  try {
+    const result = api.sendMessage
+      ? await api.sendMessage(text)
+      : { reply: 'Cérebro não conectado nesta sessão.', via: 'error' };
+    thinking.remove();
+    addMessage('assistant', result?.reply ?? '(sem resposta)', result?.via);
+  } catch (err) {
+    thinking.remove();
+    console.error('Falha ao falar com o cérebro:', err);
+    addMessage('assistant', 'Tive um problema ao pensar agora. Tente de novo.', 'error');
+  } finally {
+    isBusy = false;
+    btnSend.disabled = false;
+    input.focus();
+  }
 }
 
 btnSend.addEventListener('click', sendMessage);
