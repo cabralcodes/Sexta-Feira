@@ -4,6 +4,8 @@
 // Este módulo é Node puro (sem Electron) para poder ser testado no terminal:
 //   node -e "console.log(require('./src/tools').calcular('2+2'))"
 
+const { detectLocation } = require('./location');
+
 const WMO = {
   0: 'céu limpo', 1: 'predominantemente limpo', 2: 'parcialmente nublado', 3: 'nublado',
   45: 'neblina', 48: 'neblina com geada',
@@ -73,16 +75,9 @@ async function geocodeCity(city) {
   };
 }
 
-async function getClima(cidade) {
-  const city = (cidade && String(cidade).trim())
-    || process.env.SEXTA_FEIRA_CITY
-    || 'São Paulo';
-
-  const loc = await geocodeCity(city);
-  if (!loc) return `Não encontrei a cidade "${city}". Tente outra ortografia?`;
-
+async function weatherForCoords({ name, country, latitude, longitude }) {
   const wxRes = await fetch(
-    `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}`
+    `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}`
     + '&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&timezone=auto',
     { signal: AbortSignal.timeout(6000) }
   );
@@ -92,11 +87,51 @@ async function getClima(cidade) {
   if (!c) throw new Error('resposta de clima sem dados atuais');
 
   const condicao = WMO[c.weather_code] ?? `condição ${c.weather_code}`;
+  const origem = name ? `${name} (${country})` : 'local definido por você';
   return (
-    `${loc.name} (${loc.country}): ${Math.round(c.temperature_2m)}°C `
+    `${origem}: ${Math.round(c.temperature_2m)}°C `
     + `(sensação ${Math.round(c.apparent_temperature)}°C), ${condicao}, `
     + `umidade ${c.relative_humidity_2m}%, vento ${Math.round(c.wind_speed_10m)} km/h.`
   );
+}
+
+async function getClima(cidade) {
+  const forced = (cidade && String(cidade).trim()) || process.env.SEXTA_FEIRA_CITY;
+
+  // 1) Local forçado pelo usuário (.env SEXTA_FEIRA_CITY): cidade ou "lat,lon"
+  if (forced && forced.trim()) {
+    const value = forced.trim();
+    const coord = value.match(/^(-?\d+(?:[.,]\d+)?)\s*,\s*(-?\d+(?:[.,]\d+)?)$/);
+    if (coord) {
+      return weatherForCoords({
+        name: '',
+        country: '',
+        latitude: parseFloat(coord[1].replace(',', '.')),
+        longitude: parseFloat(coord[2].replace(',', '.')),
+      });
+    }
+
+    const loc = await geocodeCity(value);
+    if (!loc) return `Não encontrei a cidade "${value}". Tente outra ortografia?`;
+    return weatherForCoords(loc);
+  }
+
+  // 2) Padrão: detecção automática (geolocalização por IP, cache de 24h)
+  const detected = await detectLocation();
+  if (detected) {
+    const name = detected.region ? `${detected.city}/${detected.region}` : detected.city;
+    return weatherForCoords({
+      name,
+      country: detected.country,
+      latitude: detected.latitude,
+      longitude: detected.longitude,
+    });
+  }
+
+  // 3) Último recurso: sem rede/detecção, cai para São Paulo
+  const loc = await geocodeCity('São Paulo');
+  if (!loc) return 'Não consegui detectar sua localização e nem buscar o clima de São Paulo. Verifique a internet.';
+  return weatherForCoords(loc);
 }
 
 /* ---------- Calculadora segura (sem eval) ---------- */
