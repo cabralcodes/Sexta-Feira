@@ -12,8 +12,8 @@ const os = require('os');
 const BASE = path.join(os.homedir(), '.local', 'share', 'sexta-feira', 'piper');
 const BIN = path.join(BASE, 'piper');
 const MODEL = path.join(BASE, 'pt_BR-faber-medium.onnx');
-const TMP_WAV = path.join(os.tmpdir(), 'sexta-feira-voice.wav');
 const TIMEOUT_MS = 25000;
+let wavCounter = 0; // nome único por geração — duas falas nunca dividem o mesmo arquivo
 
 function status() {
   return {
@@ -29,8 +29,25 @@ function say(text) {
     return Promise.reject(new Error('Piper não instalado (veja packaging/install-piper.sh)'));
   }
 
+  // Limpeza best-effort de falas antigas no /tmp (mais de 1h)
+  try {
+    for (const f of fs.readdirSync(os.tmpdir())) {
+      if (f.startsWith('sexta-feira-voice-') && f.endsWith('.wav')) {
+        try {
+          const fp = path.join(os.tmpdir(), f);
+          if (Date.now() - fs.statSync(fp).mtimeMs > 3600000) fs.unlinkSync(fp);
+        } catch { /* arquivo alheio no meio — ignora */ }
+      }
+    }
+  } catch { /* /tmp ilegível — não é o fim do mundo */ }
+
+  const outWav = path.join(
+    os.tmpdir(),
+    `sexta-feira-voice-${process.pid}-${Date.now()}-${wavCounter++}.wav`
+  );
+
   return new Promise((resolve, reject) => {
-    const proc = spawn(BIN, ['--model', MODEL, '--output_file', TMP_WAV, '--quiet'], {
+    const proc = spawn(BIN, ['--model', MODEL, '--output_file', outWav, '--quiet'], {
       stdio: ['pipe', 'ignore', 'pipe'],
     });
 
@@ -45,7 +62,7 @@ function say(text) {
     proc.on('error', (e) => { clearTimeout(timer); reject(e); });
     proc.on('close', (code) => {
       clearTimeout(timer);
-      if (code === 0 && fs.existsSync(TMP_WAV)) resolve({ file: TMP_WAV });
+      if (code === 0 && fs.existsSync(outWav)) resolve({ file: outWav });
       else reject(new Error(err.trim() || `piper saiu com código ${code}`));
     });
 

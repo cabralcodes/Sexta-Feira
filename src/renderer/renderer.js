@@ -171,7 +171,7 @@ btnSpeaker.addEventListener('click', () => {
   voiceEnabled = !voiceEnabled;
   localStorage.setItem('sexta-feira.voice', voiceEnabled ? 'on' : 'off');
   renderSpeakerToggle();
-  if (!voiceEnabled && window.speechSynthesis) speechSynthesis.cancel();
+  if (!voiceEnabled) stopSpeaking();
 });
 
 function setListening(active) {
@@ -182,9 +182,25 @@ function setListening(active) {
 }
 
 let piperHintShown = false;
+let currentAudio = null; // <audio> da fala em curso — cancelar antes de começar outra
+
+function stopSpeaking() {
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  if (currentAudio) {
+    try {
+      currentAudio.pause();
+      currentAudio.src = '';
+      currentAudio.load();
+    } catch { /* já parado */ }
+    currentAudio = null;
+  }
+}
 
 async function speak(text) {
   if (!voiceEnabled) return;
+
+  // Nunca duas falas por cima: interrompe o que estiver tocando
+  stopSpeaking();
 
   // 1) Vozes do sistema via speechSynthesis (se houver, ex.: espeak-ng instalado)
   const voices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
@@ -194,7 +210,6 @@ async function speak(text) {
     utterance.lang = 'pt-BR';
     utterance.voice = ptVoice;
     utterance.rate = 1.02;
-    speechSynthesis.cancel();
     speechSynthesis.speak(utterance);
     return;
   }
@@ -211,7 +226,12 @@ async function speak(text) {
       return;
     }
     const { file } = await api.voice.say(text);
-    await new Audio(`file://${file}`).play();
+    const audio = new Audio(`file://${file}`);
+    currentAudio = audio;
+    audio.onended = () => {
+      if (currentAudio === audio) currentAudio = null;
+    };
+    await audio.play();
   } catch (err) {
     console.error('Falha na síntese de fala:', err);
   }
@@ -301,6 +321,7 @@ btnMic.addEventListener('click', () => {
     stopListening();
     return;
   }
+  stopSpeaking(); // interrompe a fala dela — sua pergunta fura a fila
   startListening();
 });
 
