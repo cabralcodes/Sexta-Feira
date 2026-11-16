@@ -4,6 +4,54 @@ const { reply } = require('./brain');
 const piper = require('./piper');
 const stt = require('./stt');
 
+// Desenvolvimento: recarrega a janela (renderer) ou reinicia o app (processo
+// principal) quando um arquivo muda. Desliga com SEXTA_FEIRA_NO_WATCH=1.
+const DEV_WATCH = process.env.SEXTA_FEIRA_NO_WATCH !== '1';
+const DEV_WATCH_DEBOUNCE_MS = 600;
+
+function watchForReload(win) {
+  if (!DEV_WATCH) return;
+  const fs = require('fs');
+  const srcDir = __dirname;
+  const rendererDir = path.join(srcDir, 'renderer');
+
+  const mainFiles = new Set([
+    'main.js', 'preload.js', 'brain.js', 'tools.js', 'location.js',
+    'env.js', 'stt.js', 'vosk-bridge.js', 'piper.js',
+  ]);
+  const rendererFiles = new Set(['index.html', 'styles.css', 'renderer.js', 'vad.js']);
+
+  let timer = null;
+  let pendingMain = false;
+  const schedule = (isMain) => {
+    pendingMain = pendingMain || isMain;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (pendingMain) {
+        console.log('[dev] código principal alterado — reiniciando o app');
+        app.relaunch();
+        app.exit(0);
+      } else if (win && !win.isDestroyed()) {
+        console.log('[dev] interface alterada — recarregando a janela');
+        win.webContents.reloadIgnoringCache();
+      }
+      pendingMain = false;
+    }, DEV_WATCH_DEBOUNCE_MS);
+  };
+
+  // Watch dos DIRETÓRIOS — sobrevive a edições atômicas (rename) e a git checkout
+  try {
+    fs.watch(rendererDir, (_event, filename) => {
+      if (filename && rendererFiles.has(filename)) schedule(false);
+    });
+  } catch { /* sem watch da UI */ }
+  try {
+    fs.watch(srcDir, (_event, filename) => {
+      if (filename && mainFiles.has(filename)) schedule(true);
+    });
+  } catch { /* sem watch do main */ }
+}
+
 const WINDOW = { width: 400, height: 640, margin: 24 };
 
 function createWindow() {
@@ -30,6 +78,7 @@ function createWindow() {
   });
 
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  watchForReload(win);
 
   ipcMain.on('window:minimize', () => win.minimize());
   ipcMain.on('window:close', () => win.close());

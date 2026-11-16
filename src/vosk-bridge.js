@@ -16,6 +16,10 @@ const MODEL = path.join(BASE, 'vosk-model-small-pt-0.3');
 const MODEL_MARKER = path.join(MODEL, 'final.mdl');
 const HELPER = path.join(__dirname, 'vosk_helper.py');
 
+const TIMEOUT_MS = 8000;
+const IDLE_MS = 5 * 60 * 1000; // descarrega o modelo 5 min após o último uso
+let idleTimer = null;
+
 function status() {
   const python = fs.existsSync(PYTHON);
   const model = fs.existsSync(MODEL_MARKER);
@@ -43,6 +47,7 @@ function handleLine(line) {
 function ensureHelper() {
   if (helper && !helper.killed && helper.exitCode === null) return helper;
 
+  if (idleTimer) clearTimeout(idleTimer);
   helper = spawn(PYTHON, [HELPER, MODEL], { stdio: ['pipe', 'pipe', 'pipe'] });
   helper.stdout.on('data', (d) => {
     stdoutBuf += d.toString('utf8');
@@ -69,10 +74,23 @@ function send(obj) {
   ensureHelper().stdin.write(JSON.stringify(obj) + '\n');
 }
 
+function scheduleIdleKill() {
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    if (helper) {
+      try {
+        helper.stdin.write(JSON.stringify({ cmd: 'quit' }) + '\n');
+      } catch { /* já morto */ }
+      helper = null;
+    }
+  }, IDLE_MS);
+}
+
 function start() {
   if (!status().available) {
     throw new Error('Escuta offline não instalada (rode packaging/install-vosk.sh)');
   }
+  if (idleTimer) clearTimeout(idleTimer); // novo uso: cancela o desligamento por inatividade
   send({ cmd: 'reset' });
   return { ok: true };
 }
@@ -91,10 +109,11 @@ function stop() {
     const timer = setTimeout(() => {
       pendingFinal = null;
       reject(new Error('o reconhecimento demorou demais'));
-    }, 8000);
+    }, TIMEOUT_MS);
 
     pendingFinal = (msg) => {
       clearTimeout(timer);
+      scheduleIdleKill(); // descarrega o modelo após 5 min sem uso
       resolve({ text: String(msg.text ?? '') });
     };
 
