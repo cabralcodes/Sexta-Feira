@@ -9,5 +9,11 @@ contextBridge.exposeInMainWorld('sextaFeira', {
     status: () => ipcRenderer.invoke('voice:status'),
     say: (text) => ipcRenderer.invoke('voice:say', text),
   },
+  stt: {
+    status: () => ipcRenderer.invoke('stt:status'),
+    start: () => ipcRenderer.invoke('stt:start'),
+    chunk: (bytes) => ipcRenderer.invoke('stt:chunk', bytes),
+    stop: () => ipcRenderer.invoke('stt:stop'),
+  },
   platform: process.platform,
 });

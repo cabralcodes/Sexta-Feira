@@ -1,7 +1,7 @@
 'use strict';
 
 // Sexta-Feira — renderer (lógica da UI)
-// Voz: push-to-talk via SpeechRecognition (pt-BR) + fala via speechSynthesis
+// Voz: push-to-talk offline via Vosk (pt_BR) + fala via speechSynthesis
 // (com fallback para o Piper offline, se instalado).
 
 const api = window.sextaFeira ?? {
@@ -10,6 +10,7 @@ const api = window.sextaFeira ?? {
   toggleAlwaysOnTop: () => {},
   sendMessage: null,
   voice: null,
+  stt: null,
   platform: 'unknown',
 };
 
@@ -146,11 +147,15 @@ input.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') sendMessage();
 });
 
-/* ---------- Voz: push-to-talk (SpeechRecognition) e fala ---------- */
+/* ---------- Voz: escuta offline (Vosk, pt_BR) e fala ---------- */
 
-const SpeechRecognitionImpl = window.SpeechRecognition || window.webkitSpeechRecognition || null;
-let recognition = null;
 let isListening = false;
+let micStream = null;
+let audioCtx = null;
+let micSource = null;
+let micProcessor = null;
+
+const STT_SAMPLE_RATE = 16000;
 
 // Preferência de voz (persistente)
 let voiceEnabled = localStorage.getItem('sexta-feira.voice') !== 'off';
@@ -212,61 +217,91 @@ async function speak(text) {
   }
 }
 
+function floatTo16BitPCM(float32) {
+  const buffer = new ArrayBuffer(float32.length * 2);
+  const view = new DataView(buffer);
+  for (let i = 0; i < float32.length; i++) {
+    const s = Math.max(-1, Math.min(1, float32[i]));
+    view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return new Uint8Array(buffer);
+}
+
+async function startListening() {
+  if (!api.stt) {
+    addMessage('system', 'Escuta não conectada nesta sessão.');
+    return;
+  }
+
+  const status = await api.stt.status().catch(() => null);
+  if (!status?.available) {
+    addMessage('system', 'Escuta offline não instalada. Rode uma vez: packaging/install-vosk.sh');
+    return;
+  }
+
+  try {
+    await api.stt.start();
+  } catch (err) {
+    addMessage('system', `Não consegui iniciar a escuta: ${err?.message ?? err}`);
+    return;
+  }
+
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch {
+    addMessage('system', 'Sem permissão para o microfone. Autorize nas configurações.');
+    try { await api.stt.stop(); } catch { /* recognizer órfão é inofensivo */ }
+    return;
+  }
+
+  audioCtx = new AudioContext({ sampleRate: STT_SAMPLE_RATE });
+  micSource = audioCtx.createMediaStreamSource(micStream);
+  micProcessor = audioCtx.createScriptProcessor(4096, 1, 1);
+  micSource.connect(micProcessor);
+  micProcessor.connect(audioCtx.destination); // saída é silêncio (não escrevemos no buffer de saída)
+
+  micProcessor.onaudioprocess = (event) => {
+    if (!isListening) return;
+    const input32 = event.inputBuffer.getChannelData(0);
+    const pcm = floatTo16BitPCM(input32);
+    api.stt.chunk(pcm); // fire-and-forget
+  };
+
+  setListening(true);
+}
+
+async function stopListening() {
+  setListening(false);
+
+  try { micProcessor?.disconnect(); } catch { /* já desconectado */ }
+  try { micSource?.disconnect(); } catch { /* já desconectado */ }
+  micProcessor = null;
+  micSource = null;
+  micStream?.getTracks().forEach((track) => track.stop());
+  micStream = null;
+  if (audioCtx) {
+    try { await audioCtx.close(); } catch { /* contexto já fechado */ }
+    audioCtx = null;
+  }
+
+  let text = '';
+  try {
+    const result = await api.stt.stop();
+    text = String(result?.text ?? '').trim();
+  } catch (err) {
+    addMessage('system', `Falha ao finalizar a escuta: ${err?.message ?? err}`);
+  }
+
+  if (text) sendText(text);
+  else addMessage('system', 'Não ouvi nada. Tente de novo.');
+}
+
 btnMic.addEventListener('click', () => {
-  if (!SpeechRecognitionImpl) {
-    addMessage('system', 'Este ambiente não oferece reconhecimento de fala.');
-    return;
-  }
-
   if (isListening) {
-    try { recognition?.stop(); } catch { /* já parou */ }
+    stopListening();
     return;
   }
-
-  try {
-    recognition = new SpeechRecognitionImpl();
-  } catch {
-    addMessage('system', 'Não consegui iniciar o reconhecimento de fala.');
-    return;
-  }
-
-  recognition.lang = 'pt-BR';
-  recognition.interimResults = false;
-  recognition.maxAlternatives = 1;
-  recognition.continuous = false;
-
-  recognition.onstart = () => setListening(true);
-
-  recognition.onresult = (event) => {
-    const transcript = Array.from(event.results ?? [])
-      .map((result) => result?.[0]?.transcript ?? '')
-      .join(' ')
-      .trim();
-    if (transcript) sendText(transcript);
-  };
-
-  recognition.onerror = (event) => {
-    const code = event?.error ?? 'desconhecido';
-    const messages = {
-      'no-speech': 'Não ouvi nada. Tente de novo.',
-      'not-allowed': 'Sem permissão para o microfone. Autorize nas configurações.',
-      'service-not-allowed': 'Serviço de reconhecimento indisponível neste sistema.',
-      'audio-capture': 'Não encontrei um microfone.',
-      'network': 'O reconhecimento de fala precisa de internet nesta versão.',
-      'aborted': null,
-    };
-    const msg = code in messages ? messages[code] : `Erro no reconhecimento (${code}).`;
-    if (msg) addMessage('system', msg);
-  };
-
-  recognition.onend = () => setListening(false);
-
-  try {
-    recognition.start();
-  } catch {
-    setListening(false);
-    addMessage('system', 'O microfone já estava ocupado. Tente de novo.');
-  }
+  startListening();
 });
 
 /* ---------- Controles da janela ---------- */
