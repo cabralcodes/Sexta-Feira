@@ -17,6 +17,7 @@ function createWindow() {
     alwaysOnTop: true,
     backgroundColor: '#0b0f17',
     title: 'Sexta-Feira',
+    icon: path.join(__dirname, '..', 'assets', 'sexta-feira.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
