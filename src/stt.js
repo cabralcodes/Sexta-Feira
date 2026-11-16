@@ -14,6 +14,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const vosk = require('./vosk-bridge');
+const { loadEnv } = require('./env');
+
+loadEnv(); // independente da ordem de importação — stt lê GROQ_API_KEY por conta própria
 
 const VENV_BASE = path.join(os.homedir(), '.local', 'share', 'sexta-feira', 'vosk');
 const VENV_PYTHON = path.join(VENV_BASE, 'venv', 'bin', 'python');
@@ -212,7 +215,7 @@ async function transcribeGroq(wavPath) {
     throw new Error(`Groq HTTP ${res.status}: ${detail}`);
   }
   const json = await res.json();
-  return String(json?.text ?? '');
+  return String(json?.text ?? '').trim();
 }
 
 // Reusa o motor legado alimentando-o com o áudio gravado na sessão
