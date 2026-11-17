@@ -49,6 +49,16 @@ packaging/install-desktop.sh
 
 O script cria `~/.local/bin/sexta-feira`, a entrada `.desktop` no menu (Utilitários) e um ícone na Área de trabalho. Não gera binário nem mexe no sistema; para desinstalar: apague esses três arquivos.
 
+## Tela cheia (padrão) ou janelinha?
+
+Por padrão a Sexta-Feira abre em **tela cheia estilo JARVIS**. Para voltar à janelinha always-on-top de 400×640 no canto inferior direito, adicione ao `.env`:
+
+```bash
+SEXTA_FEIRA_FULLSCREEN=0
+```
+
+O cérebro é exposto para plugar qualquer API depois via `sendToAI(texto)` no renderer (hoje ele chama o cérebro local via IPC).
+
 ## Configuração (opcional)
 
 Sem nenhuma chave, o núcleo responde o básico na hora (hora, data, contas — tudo local) e o clima via Open-Meteo. O clima usa sua localização automaticamente (geolocalização por IP, cache de 24h em `~/.config/sexta-feira/location.json`); para forçar outra cidade, defina `SEXTA_FEIRA_CITY` no `.env` (nome ou `lat,lon`). Para conversa livre com function calling, copie `.env.example` para `.env` e escolha um caminho:
