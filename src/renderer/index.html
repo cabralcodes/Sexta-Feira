@@ -12,9 +12,14 @@
 </head>
 <body>
   <div class="app">
-    <!-- Barra de título invisível/arrastável (Janela frameless) -->
+    <!-- Barra de título invisível/arrastável -->
     <header class="titlebar">
       <div class="controls-right">
+        <button id="btn-chat" class="hctl" title="Abrir/fechar a conversa" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 6H8l-5 3V11.5A8.4 8.4 0 0 1 4 7.7 8.5 8.5 0 0 1 12 2a8.5 8.5 0 0 1 9 9.5z"/>
+          </svg>
+        </button>
         <button id="btn-speaker" class="hctl" title="Voz (ligar/desligar)" aria-pressed="true">
           <svg id="icon-speaker-on" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/>
@@ -47,11 +52,11 @@
       </div>
     </header>
 
-    <!-- Relógio + emblema (topo-esquerdo) -->
+    <!-- Relógio + emblema (X: alterna só o painel de digitar) -->
     <div class="hud">
       <div class="hud-clock" id="clock">--:--</div>
-      <button id="btn-chat" class="emblem" title="Abrir/fechar a conversa" aria-pressed="false">
-        <svg viewBox="0 0 64 64" width="58" height="58" aria-hidden="true">
+      <button id="btn-panel-toggle" class="emblem" title="Mostrar/ocultar o painel de comando" aria-pressed="true">
+        <svg viewBox="0 0 64 64" width="60" height="60" aria-hidden="true">
           <circle cx="32" cy="32" r="29" fill="none" stroke="#ffb04a" stroke-width="1.6" opacity="0.9"/>
           <circle cx="32" cy="32" r="24" fill="none" stroke="#ffb04a" stroke-width="1.2" opacity="0.55"/>
           <line x1="23" y1="23" x2="41" y2="41" stroke="#ffb04a" stroke-width="3.4" stroke-linecap="round"/>
@@ -61,8 +66,8 @@
       <div class="hud-date" id="date">…</div>
     </div>
 
-    <!-- Painel de comando (topo-esquerdo, abaixo do relógio) -->
-    <div class="command-panel">
+    <!-- Painel de comando -->
+    <div id="command-panel" class="command-panel">
       <input
         id="input-message"
         class="input"
@@ -76,7 +81,7 @@
       <div class="command-hint">Enter para enviar</div>
     </div>
 
-    <!-- Esfera neural (fundo inteiro) + zona de toque do microfone -->
+    <!-- Olho / cérebro neural -->
     <main class="stage">
       <canvas id="fx-orb" aria-hidden="true"></canvas>
       <button id="btn-mic" class="orb-hit" title="Falar com a Sexta-Feira" aria-pressed="false" aria-label="Falar com a Sexta-Feira"></button>
@@ -86,14 +91,11 @@
     <div id="reply-line" class="reply-line"></div>
     <div id="state-line" class="state-line">SEXTA-FEIRA online. Aguardando comando.</div>
 
-    <!-- Indicador de escuta (flutuante, centro) -->
+    <!-- Indicador de escuta -->
     <div id="listening-indicator" class="listening-indicator" hidden>
       <span class="wave"><span></span><span></span><span></span><span></span><span></span></span>
       <span id="listening-text">ouvindo…</span>
     </div>
-
-    <!-- Compositor invisível: somente Enter (o envio está no input acima) -->
-    <footer class="composer" hidden></footer>
 
     <!-- Conversa (overlay) -->
     <div id="conversation-overlay" class="overlay" hidden>
