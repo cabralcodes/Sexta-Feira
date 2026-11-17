@@ -155,16 +155,23 @@ body {
 /* ---------- Painel de comando ---------- */
 .command-panel {
   position: absolute;
-  top: 92px;
+  top: 94px;
   left: 16px;
   z-index: 4;
   width: 252px;
-  padding: 11px 14px 8px;
+  padding: 12px 15px 9px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 18px;
   background: var(--panel);
   backdrop-filter: blur(6px);
   box-shadow: 0 0 26px rgba(0, 0, 0, 0.5), inset 0 0 18px rgba(255, 176, 74, 0.05);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.command-panel.hidden {
+  opacity: 0;
+  transform: translateY(-12px) scale(0.97);
+  pointer-events: none;
 }
 
 .input {
@@ -213,10 +220,10 @@ body {
 .orb-hit {
   position: absolute;
   left: 50%;
-  top: 46%;
+  top: 47%;
   transform: translate(-50%, -50%);
-  width: 164px;
-  height: 164px;
+  width: 230px;
+  height: 230px;
   border-radius: 50%;
   border: none;
   background: transparent;

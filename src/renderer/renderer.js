@@ -28,6 +28,8 @@ const listeningText = document.getElementById('listening-text');
 const stateLine = document.getElementById('state-line');
 const replyLine = document.getElementById('reply-line');
 const btnChat = document.getElementById('btn-chat');
+const btnPanelToggle = document.getElementById('btn-panel-toggle');
+const commandPanel = document.getElementById('command-panel');
 const conversationOverlay = document.getElementById('conversation-overlay');
 const btnCloseOverlay = document.getElementById('btn-close-overlay');
 const clockEl = document.getElementById('clock');
@@ -63,6 +65,15 @@ function toggleConversation(force) {
 
 if (btnChat) btnChat.addEventListener('click', () => toggleConversation());
 if (btnCloseOverlay) btnCloseOverlay.addEventListener('click', () => toggleConversation(false));
+
+// X do emblema: alterna SÓ o painel de digitar (não toca no resto)
+if (btnPanelToggle && commandPanel) {
+  btnPanelToggle.addEventListener('click', () => {
+    const hidden = commandPanel.classList.toggle('hidden');
+    btnPanelToggle.classList.toggle('is-active', !hidden);
+    btnPanelToggle.setAttribute('aria-pressed', String(!hidden));
+  });
+}
 window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') toggleConversation(false);
 });
@@ -144,6 +155,7 @@ async function sendText(text) {
   setStateLine('pensando…');
 
   const thinking = addThinkingBubble();
+  if (window.SextaEyePulse) window.SextaEyePulse();
   try {
     const result = api.sendMessage
       ? await api.sendMessage(text)
@@ -215,6 +227,7 @@ function setListening(active) {
   btnMic.setAttribute('aria-pressed', String(active));
   listeningIndicator.hidden = !active;
   setStateLine(active ? 'ouvindo…' : 'sistema pronto');
+  if (active && window.SextaEyePulse) window.SextaEyePulse();
 }
 
 let piperHintShown = false;
@@ -242,6 +255,7 @@ async function speak(text) {
   // Nunca duas falas por cima: interrompe o que estiver tocando
   stopSpeaking();
   setStateLine('falando…');
+  if (window.SextaEyePulse) window.SextaEyePulse();
 
   // 1) Vozes do sistema via speechSynthesis (se houver, ex.: espeak-ng instalado)
   const voices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
