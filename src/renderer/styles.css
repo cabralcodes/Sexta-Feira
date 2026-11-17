@@ -50,6 +50,7 @@ body {
 #fx-orb {
   position: absolute;
   inset: 0;
+  margin: auto; /* centraliza o canvas quadrado sem esticar */
   display: block;
 }
 
