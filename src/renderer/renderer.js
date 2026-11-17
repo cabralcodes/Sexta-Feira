@@ -17,19 +17,17 @@ const api = window.sextaFeira ?? {
 const conversation = document.getElementById('conversation');
 const input = document.getElementById('input-message');
 const btnMic = document.getElementById('btn-mic');
-const btnPin = document.getElementById('btn-pin');
 const btnSpeaker = document.getElementById('btn-speaker');
 const iconSpeakerOn = document.getElementById('icon-speaker-on');
 const iconSpeakerOff = document.getElementById('icon-speaker-off');
-const btnMinimize = document.getElementById('btn-minimize');
 const btnClose = document.getElementById('btn-close');
 const listeningIndicator = document.getElementById('listening-indicator');
 const listeningText = document.getElementById('listening-text');
 const stateLine = document.getElementById('state-line');
-const replyLine = document.getElementById('reply-line');
-const btnChat = document.getElementById('btn-chat');
-const btnPanelToggle = document.getElementById('btn-panel-toggle');
+const responseArea = document.getElementById('response-area');
+const btnCommand = document.getElementById('btn-command');
 const commandPanel = document.getElementById('command-panel');
+const btnChat = document.getElementById('btn-chat');
 const conversationOverlay = document.getElementById('conversation-overlay');
 const btnCloseOverlay = document.getElementById('btn-close-overlay');
 const clockEl = document.getElementById('clock');
@@ -51,8 +49,26 @@ function setStateLine(text) {
   if (stateLine) stateLine.textContent = text;
 }
 
-function setReplyPreview(text) {
-  if (replyLine) replyLine.textContent = text;
+function setResponse(text) {
+  if (responseArea) responseArea.textContent = text;
+}
+
+// Função pública para plugar a IA (hoje usa o cérebro via IPC; depois pode virar qualquer API)
+async function sendToAI(text) {
+  if (api.sendMessage) return api.sendMessage(text);
+  return { reply: '(sem backend de IA conectado)', via: 'error' };
+}
+window.sendToAI = sendToAI;
+
+function toggleCommandPanel(force) {
+  if (!commandPanel || !btnCommand) return;
+  const show = force !== undefined ? force : commandPanel.hidden;
+  commandPanel.hidden = !show;
+  btnCommand.setAttribute('aria-pressed', String(show));
+}
+
+if (btnCommand) {
+  btnCommand.addEventListener('click', () => toggleCommandPanel());
 }
 
 function toggleConversation(force) {
@@ -65,15 +81,6 @@ function toggleConversation(force) {
 
 if (btnChat) btnChat.addEventListener('click', () => toggleConversation());
 if (btnCloseOverlay) btnCloseOverlay.addEventListener('click', () => toggleConversation(false));
-
-// X do emblema: alterna SÓ o painel de digitar (não toca no resto)
-if (btnPanelToggle && commandPanel) {
-  btnPanelToggle.addEventListener('click', () => {
-    const hidden = commandPanel.classList.toggle('hidden');
-    btnPanelToggle.classList.toggle('is-active', !hidden);
-    btnPanelToggle.setAttribute('aria-pressed', String(!hidden));
-  });
-}
 window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') toggleConversation(false);
 });
@@ -152,28 +159,27 @@ async function sendText(text) {
   addMessage('user', text);
   isBusy = true;
   btnMic.classList.add('is-busy');
-  setStateLine('pensando…');
+  setStateLine('Processando…');
+  setResponse('Processando…');
 
   const thinking = addThinkingBubble();
   if (window.SextaEyePulse) window.SextaEyePulse();
   try {
-    const result = api.sendMessage
-      ? await api.sendMessage(text)
-      : { reply: 'Cérebro não conectado nesta sessão.', via: 'error' };
+    const result = await sendToAI(text);
     thinking.remove();
     const replyText = result?.reply ?? '(sem resposta)';
     addMessage('assistant', replyText, result?.via);
-    setReplyPreview(replyText);
+    setResponse(replyText);
     speak(replyText);
   } catch (err) {
     thinking.remove();
     console.error('Falha ao falar com o cérebro:', err);
     addMessage('assistant', 'Tive um problema ao pensar agora. Tente de novo.', 'error');
-    setReplyPreview('falhei ao processar a sua pergunta. veja o detalhe na conversa.');
+    setResponse('Falha ao processar a sua pergunta. Veja os detalhes na conversa.');
   } finally {
     isBusy = false;
     btnMic.classList.remove('is-busy');
-    if (!voiceEnabled) setStateLine('sistema pronto');
+    if (!voiceEnabled) setStateLine('SEXTA-FEIRA online. Aguardando comando.');
     input.focus();
   }
 }
@@ -226,7 +232,7 @@ function setListening(active) {
   btnMic.classList.toggle('is-listening', active);
   btnMic.setAttribute('aria-pressed', String(active));
   listeningIndicator.hidden = !active;
-  setStateLine(active ? 'ouvindo…' : 'sistema pronto');
+  setStateLine(active ? 'ouvindo…' : 'SEXTA-FEIRA online. Aguardando comando.');
   if (active && window.SextaEyePulse) window.SextaEyePulse();
 }
 
@@ -248,7 +254,7 @@ function stopSpeaking() {
 
 async function speak(text) {
   if (!voiceEnabled) {
-    setStateLine('sistema pronto');
+    setStateLine('SEXTA-FEIRA online. Aguardando comando.');
     return;
   }
 
@@ -268,7 +274,7 @@ async function speak(text) {
     btnMic.classList.add('is-speaking');
     const done = () => {
       btnMic.classList.remove('is-speaking');
-      setStateLine('sistema pronto');
+      setStateLine('SEXTA-FEIRA online. Aguardando comando.');
     };
     utterance.onend = done;
     utterance.onerror = done;
@@ -278,7 +284,7 @@ async function speak(text) {
 
   // 2) Fallback: Piper offline (sem vozes no sistema)
   if (!api.voice) {
-    setStateLine('sistema pronto');
+    setStateLine('SEXTA-FEIRA online. Aguardando comando.');
     return;
   }
   try {
@@ -288,7 +294,7 @@ async function speak(text) {
         piperHintShown = true;
         addMessage('system', 'Sem voz no sistema: rode packaging/install-piper.sh uma vez para ativar a fala offline (pt_BR).');
       }
-      setStateLine('sistema pronto');
+      setStateLine('SEXTA-FEIRA online. Aguardando comando.');
       return;
     }
     const { file } = await api.voice.say(text);
@@ -298,16 +304,16 @@ async function speak(text) {
     audio.onended = () => {
       if (currentAudio === audio) currentAudio = null;
       btnMic.classList.remove('is-speaking');
-      setStateLine('sistema pronto');
+      setStateLine('SEXTA-FEIRA online. Aguardando comando.');
     };
     audio.onerror = () => {
       btnMic.classList.remove('is-speaking');
-      setStateLine('sistema pronto');
+      setStateLine('SEXTA-FEIRA online. Aguardando comando.');
     };
     await audio.play();
   } catch (err) {
     btnMic.classList.remove('is-speaking');
-    setStateLine('sistema pronto');
+    setStateLine('SEXTA-FEIRA online. Aguardando comando.');
     console.error('Falha na síntese de fala:', err);
   }
 }
@@ -383,7 +389,7 @@ async function startListening() {
 
 async function stopListening() {
   setListening(false);
-  setStateLine('processando o que você disse…');
+  setStateLine('Processando…');
 
   try { micProcessor?.disconnect(); } catch { /* já desconectado */ }
   try { micSource?.disconnect(); } catch { /* já desconectado */ }
@@ -417,18 +423,8 @@ btnMic.addEventListener('click', () => {
   startListening();
 });
 
-/* ---------- Controles da janela ---------- */
+/* ---------- Controles da janela (fullscreen: só fechar) ---------- */
 
-let alwaysOnTop = true;
-
-btnPin.addEventListener('click', () => {
-  alwaysOnTop = !alwaysOnTop;
-  api.toggleAlwaysOnTop(alwaysOnTop);
-  btnPin.classList.toggle('is-active', alwaysOnTop);
-  btnPin.setAttribute('aria-pressed', String(alwaysOnTop));
-});
-
-btnMinimize.addEventListener('click', () => api.minimize());
 btnClose.addEventListener('click', () => api.close());
 
 /* ---------- Estado inicial ---------- */

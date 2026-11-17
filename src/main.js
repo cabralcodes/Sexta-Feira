@@ -53,21 +53,35 @@ function watchForReload(win) {
 }
 
 const WINDOW = { width: 400, height: 640, margin: 24 };
+// Por padrão abre em tela cheia (estilo JARVIS). Desligue com SEXTA_FEIRA_FULLSCREEN=0 no .env
+const FULLSCREEN = process.env.SEXTA_FEIRA_FULLSCREEN !== '0';
 
 function createWindow() {
   const workArea = screen.getPrimaryDisplay().workArea;
+  const windowOpts = FULLSCREEN
+    ? {
+        frame: false,
+        fullscreen: true,
+        backgroundColor: '#03050a',
+        title: 'Sexta-Feira',
+        icon: path.join(__dirname, '..', 'assets', 'sexta-feira.png'),
+      }
+    : {
+        width: WINDOW.width,
+        height: WINDOW.height,
+        minWidth: 340,
+        minHeight: 480,
+        x: workArea.x + workArea.width - WINDOW.width - WINDOW.margin,
+        y: workArea.y + workArea.height - WINDOW.height - WINDOW.margin,
+        frame: false,
+        alwaysOnTop: true,
+        backgroundColor: '#03050a',
+        title: 'Sexta-Feira',
+        icon: path.join(__dirname, '..', 'assets', 'sexta-feira.png'),
+      };
+
   const win = new BrowserWindow({
-    width: WINDOW.width,
-    height: WINDOW.height,
-    minWidth: 340,
-    minHeight: 480,
-    x: workArea.x + workArea.width - WINDOW.width - WINDOW.margin,
-    y: workArea.y + workArea.height - WINDOW.height - WINDOW.margin,
-    frame: false,
-    alwaysOnTop: true,
-    backgroundColor: '#0b0f17',
-    title: 'Sexta-Feira',
-    icon: path.join(__dirname, '..', 'assets', 'sexta-feira.png'),
+    ...windowOpts,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
