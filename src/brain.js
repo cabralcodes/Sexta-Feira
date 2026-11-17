@@ -28,12 +28,6 @@ const SYSTEM_PROMPT = (() => {
 
 /* ---------- Camada 1: fast-path local ---------- */
 
-const CAPACITY_HINT =
-  'Sem IA configurada, mas consigo ajudar com o básico: '
-  + '“que horas são”, “que dia é hoje”, “clima em Curitiba”, “vai chover mais tarde?”, '
-  + '“previsão para amanhã” e contas como “quanto é 15% de 200”. '
-  + 'Para conversa livre, veja o .env.example e configure uma chave (Groq/Gemini) ou rode o Ollama.';
-
 // Extrai uma cidade citada na frase ("...em Curitiba hoje") — compartilhado por clima/previsão
 function extractCity(t) {
   const cityMatch = t.match(/(?:em|na|no|de|para)\s+([a-zà-ÿ][a-zà-ÿ\s.'-]{1,80})/i);
@@ -62,7 +56,10 @@ async function fastPath(text) {
 
   // Identidade — resposta instantânea local, sem gastar IA
   if (/^(quem é você|quem é ela|quem é vc|quem é voce|o que é você|o que você é|quem você é|qual (é o )?seu nome|qual (é o )?teu nome|quem tá falando|com quem eu falo|quem tu és)(\s*\?)?$/i.test(t)) {
-    return 'Sou a Sexta-Feira, sua assistente pessoal de desktop. Fui feita para conversar com você, dizer a hora, o clima, a previsão do tempo e fazer contas — tudo local e grátis.';
+    return 'Olá! Meu nome é Sexta-Feira e eu sou uma assistente pessoal feita pelo dev Matheus Augusto. '
+      + 'Tô aqui para tornar seu dia mais leve: digo a hora e a data, busco o clima e a previsão '
+      + 'para qualquer cidade, faço as contas que você pedir e ainda converso sobre quase qualquer '
+      + 'assunto — tudo local, grátis e sempre disponível. Pode mandar ver!';
   }
 
   // Cumprimentos — mesmo estilo (usa a saudação do usuário, senão a hora local)
@@ -120,7 +117,7 @@ const PROVIDERS = {
   groq: {
     baseURL: 'https://api.groq.com/openai/v1',
     apiKey: () => process.env.GROQ_API_KEY,
-    model: () => process.env.SEXTA_FEIRA_GROQ_MODEL || 'llama-3.3-70b-versatile',
+    model: () => process.env.SEXTA_FEIRA_GROQ_MODEL || 'qwen/qwen3.8-27b',
     label: 'groq',
   },
   gemini: {
@@ -152,6 +149,24 @@ function resolveProvider() {
   if (process.env.GEMINI_API_KEY) return 'gemini';
   if (process.env.CEREBRAS_API_KEY) return 'cerebras';
   return 'ollama';
+}
+
+// Cadeia de fallback: o provedor resolvido primeiro, depois nuvem que houver
+// chave (Groq → Cerebras → Gemini) e, por fim, SEMPRE o Ollama local.
+// Assim, se o Groq estourar cota/cair, a resposta sai do local sem drama.
+function candidateProviders() {
+  const p = resolveProvider();
+  const order = [p];
+  const withKey = {
+    groq: () => Boolean(process.env.GROQ_API_KEY),
+    cerebras: () => Boolean(process.env.CEREBRAS_API_KEY),
+    gemini: () => Boolean(process.env.GEMINI_API_KEY),
+  };
+  for (const extra of ['groq', 'cerebras', 'gemini']) {
+    if (withKey[extra]() && extra !== p) order.push(extra);
+  }
+  if (p !== 'ollama') order.push('ollama');
+  return order;
 }
 
 const TOOLS = [
@@ -307,21 +322,29 @@ async function reply(text) {
     return { reply: local, via: 'local' };
   }
 
-  const provider = resolveProvider();
-  try {
-    const result = await callLlm(clean, provider);
-    if (provider === 'ollama' && process.env.SEXTA_FEIRA_OLLAMA_UNLOAD === '1') {
-      // fire-and-forget: descarrega o modelo após a resposta (economiza ~4 GB entre perguntas)
-      unloadOllama().catch(() => {});
+  const providers = candidateProviders();
+  const errors = [];
+
+  for (const provider of providers) {
+    try {
+      const result = await callLlm(clean, provider);
+      if (provider === 'ollama' && process.env.SEXTA_FEIRA_OLLAMA_UNLOAD === '1') {
+        // fire-and-forget: descarrega o modelo após a resposta (economiza ~4 GB entre perguntas)
+        unloadOllama().catch(() => {});
+      }
+      return result;
+    } catch (err) {
+      const msg = String(err?.message ?? err).replace(/\s+/g, ' ').slice(0, 140);
+      errors.push(`${provider}: ${msg}`);
+      console.error(`[cerebro] ${provider} falhou:`, msg);
     }
-    return result;
-  } catch (err) {
-    const msg = String(err?.message ?? err).replace(/\s+/g, ' ').slice(0, 220);
-    if (provider === 'ollama' && !process.env.GROQ_API_KEY && !process.env.GEMINI_API_KEY) {
-      return { reply: `${CAPACITY_HINT}\n\n(Detalhe técnico: ${msg})`, via: 'fallback' };
-    }
-    return { reply: `Não consegui falar com a IA (${provider}): ${msg}`, via: 'error' };
   }
+
+  return {
+    reply: `Não consegui falar com nenhuma IA agora (${errors.join(' · ')}). `
+      + 'Verifique se o Ollama está rodando (localhost:11434) ou configure uma chave no .env.',
+    via: 'error',
+  };
 }
 
 module.exports = { reply };
