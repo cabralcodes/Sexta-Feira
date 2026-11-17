@@ -12,50 +12,34 @@
 </head>
 <body>
   <div class="app">
-    <!-- Barra de título (arrastável) -->
+    <!-- Barra de título invisível/arrastável (Janela frameless) -->
     <header class="titlebar">
-      <div class="brand">
-        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-          <circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2.2" />
-          <circle cx="16" cy="16" r="5" fill="currentColor" />
-        </svg>
-        <div class="brand-text">
-          <span class="brand-name">SEXTA-FEIRA</span>
-          <span id="brand-status" class="brand-status"><span class="status-dot"></span>pronta</span>
-        </div>
-      </div>
-
-      <div class="window-controls">
-        <button id="btn-chat" class="icon-btn" title="Abrir/fechar a conversa" aria-pressed="false">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 6H8l-5 3V11.5A8.4 8.4 0 0 1 4 7.7 8.5 8.5 0 0 1 12 2a8.5 8.5 0 0 1 9 9.5z"/>
-          </svg>
-        </button>
-        <button id="btn-speaker" class="icon-btn is-active" title="Voz da Sexta-Feira (ligar/desligar)" aria-pressed="true">
-          <svg id="icon-speaker-on" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <div class="controls-right">
+        <button id="btn-speaker" class="hctl" title="Voz (ligar/desligar)" aria-pressed="true">
+          <svg id="icon-speaker-on" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/>
             <path d="M15.5 8.5a5 5 0 0 1 0 7" />
             <path d="M18.4 5.6a9 9 0 0 1 0 12.8" />
           </svg>
-          <svg id="icon-speaker-off" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" hidden>
+          <svg id="icon-speaker-off" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" hidden>
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/>
             <line x1="23" y1="9" x2="17" y2="15" />
             <line x1="17" y1="9" x2="23" y2="15" />
           </svg>
         </button>
-        <button id="btn-pin" class="icon-btn is-active" title="Manter sempre no topo" aria-pressed="true">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <button id="btn-pin" class="hctl is-active" title="Manter sempre no topo" aria-pressed="true">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 17v5" />
             <path d="M9 4h6l1 7 3 3H5l3-3 1-7z" />
           </svg>
         </button>
-        <button id="btn-minimize" class="icon-btn" title="Minimizar">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+        <button id="btn-minimize" class="hctl" title="Minimizar">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
             <line x1="6" y1="12" x2="18" y2="12" />
           </svg>
         </button>
-        <button id="btn-close" class="icon-btn icon-btn--danger" title="Fechar">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+        <button id="btn-close" class="hctl hctl--danger" title="Fechar">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
             <line x1="6" y1="6" x2="18" y2="18" />
             <line x1="18" y1="6" x2="6" y2="18" />
           </svg>
@@ -63,63 +47,60 @@
       </div>
     </header>
 
-    <!-- Palco principal: relógio, orbe, estado -->
-    <main class="stage">
-      <div class="hud">
-        <span id="clock" class="hud-clock">--:--</span>
-        <span id="date" class="hud-date">…</span>
-      </div>
-
-      <button id="btn-mic" class="orb" title="Falar com a Sexta-Feira (toque para falar / parar)" aria-pressed="false" aria-label="Falar com a Sexta-Feira">
-        <span class="orb-glow"></span>
-        <svg class="orb-rings" viewBox="0 0 240 240" aria-hidden="true">
-          <circle class="ring ring-a" cx="120" cy="120" r="112" />
-          <circle class="ring ring-b" cx="120" cy="120" r="88" />
-          <circle class="ring ring-c" cx="120" cy="120" r="64" />
+    <!-- Relógio + emblema (topo-esquerdo) -->
+    <div class="hud">
+      <div class="hud-clock" id="clock">--:--</div>
+      <button id="btn-chat" class="emblem" title="Abrir/fechar a conversa" aria-pressed="false">
+        <svg viewBox="0 0 64 64" width="58" height="58" aria-hidden="true">
+          <circle cx="32" cy="32" r="29" fill="none" stroke="#ffb04a" stroke-width="1.6" opacity="0.9"/>
+          <circle cx="32" cy="32" r="24" fill="none" stroke="#ffb04a" stroke-width="1.2" opacity="0.55"/>
+          <line x1="23" y1="23" x2="41" y2="41" stroke="#ffb04a" stroke-width="3.4" stroke-linecap="round"/>
+          <line x1="41" y1="23" x2="23" y2="41" stroke="#ffb04a" stroke-width="3.4" stroke-linecap="round"/>
         </svg>
-        <span class="orb-sweep"></span>
-        <span class="orb-core"></span>
-        <span class="orb-particles" aria-hidden="true">
-          <span class="p p1"></span><span class="p p2"></span><span class="p p3"></span>
-          <span class="p p4"></span><span class="p p5"></span><span class="p p6"></span>
-        </span>
       </button>
+      <div class="hud-date" id="date">…</div>
+    </div>
 
-      <div id="state-line" class="state-line">sistema pronto</div>
-
-      <div id="listening-indicator" class="listening-indicator" hidden>
-        <span class="wave"><span></span><span></span><span></span><span></span><span></span></span>
-        <span id="listening-text">ouvindo… (~1,3s de silêncio encerra)</span>
-      </div>
-
-      <div id="reply-line" class="reply-line">toque na orbe e fale — eu respondo</div>
-    </main>
-
-    <!-- Compositor -->
-    <footer class="composer">
+    <!-- Painel de comando (topo-esquerdo, abaixo do relógio) -->
+    <div class="command-panel">
       <input
         id="input-message"
         class="input"
         type="text"
-        placeholder="Ou pergunte por texto…"
+        placeholder="Digite um comando para a Sexta-Feira…"
         autocomplete="off"
         spellcheck="false"
         maxlength="500"
       />
-      <button id="btn-send" class="send-btn" title="Enviar">
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M22 2 11 13" />
-          <path d="M22 2 15 22l-4-9-9-4 20-7z" />
-        </svg>
-      </button>
-    </footer>
+      <div class="command-divider"></div>
+      <div class="command-hint">Enter para enviar</div>
+    </div>
+
+    <!-- Esfera neural (fundo inteiro) + zona de toque do microfone -->
+    <main class="stage">
+      <canvas id="fx-orb" aria-hidden="true"></canvas>
+      <button id="btn-mic" class="orb-hit" title="Falar com a Sexta-Feira" aria-pressed="false" aria-label="Falar com a Sexta-Feira"></button>
+    </main>
+
+    <!-- Status / prévia da resposta (centro-inferior) -->
+    <div id="reply-line" class="reply-line"></div>
+    <div id="state-line" class="state-line">SEXTA-FEIRA online. Aguardando comando.</div>
+
+    <!-- Indicador de escuta (flutuante, centro) -->
+    <div id="listening-indicator" class="listening-indicator" hidden>
+      <span class="wave"><span></span><span></span><span></span><span></span><span></span></span>
+      <span id="listening-text">ouvindo…</span>
+    </div>
+
+    <!-- Compositor invisível: somente Enter (o envio está no input acima) -->
+    <footer class="composer" hidden></footer>
 
     <!-- Conversa (overlay) -->
     <div id="conversation-overlay" class="overlay" hidden>
       <div class="overlay-head">
         <span class="overlay-title">CONVERSA</span>
-        <button id="btn-close-overlay" class="icon-btn" title="Fechar a conversa">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+        <button id="btn-close-overlay" class="hctl" title="Fechar a conversa">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
             <line x1="6" y1="6" x2="18" y2="18" />
             <line x1="18" y1="6" x2="6" y2="18" />
           </svg>
@@ -130,6 +111,7 @@
   </div>
 
   <script src="vad.js"></script>
+  <script src="fx.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

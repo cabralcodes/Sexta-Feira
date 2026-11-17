@@ -16,7 +16,6 @@ const api = window.sextaFeira ?? {
 
 const conversation = document.getElementById('conversation');
 const input = document.getElementById('input-message');
-const btnSend = document.getElementById('btn-send');
 const btnMic = document.getElementById('btn-mic');
 const btnPin = document.getElementById('btn-pin');
 const btnSpeaker = document.getElementById('btn-speaker');
@@ -141,7 +140,6 @@ async function sendText(text) {
 
   addMessage('user', text);
   isBusy = true;
-  btnSend.disabled = true;
   btnMic.classList.add('is-busy');
   setStateLine('pensando…');
 
@@ -162,7 +160,6 @@ async function sendText(text) {
     setReplyPreview('falhei ao processar a sua pergunta. veja o detalhe na conversa.');
   } finally {
     isBusy = false;
-    btnSend.disabled = false;
     btnMic.classList.remove('is-busy');
     if (!voiceEnabled) setStateLine('sistema pronto');
     input.focus();
@@ -176,7 +173,6 @@ async function sendMessage() {
   await sendText(text);
 }
 
-btnSend.addEventListener('click', sendMessage);
 input.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') sendMessage();
 });
