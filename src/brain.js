@@ -133,7 +133,9 @@ const PROVIDERS = {
     label: 'ollama',
   },
   cerebras: {
-    // Cerebras Inference — gratuito, OpenAI-compatible, latência baixíssima
+    // Cerebras Inference — OpenAI-compatible, latência baixíssima, MAS paga:
+    // trial de US$ 5 + método de pagamento verificado (sem tier grátis desde jul/2026).
+    // Caminho grátis do cérebro: Groq (chave grátis) → fallback Ollama local.
     // Chave em https://cloud.cerebras.ai/keys
     baseURL: 'https://api.cerebras.ai/v1',
     apiKey: () => process.env.CEREBRAS_API_KEY,
