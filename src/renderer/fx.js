@@ -1,405 +1,350 @@
 'use strict';
 
-// Esfera neural JARVIS/Sexta-Feira — canvas 2D puro.
-// Layout: esfera de duas cascas (76 neurônios externos + 28 internos),
-// dendritos ramificados em 3 níveis, axônios curvos (Bézier) com impulsos
-// elétricos percorrendo, poeira luminosa, núcleo que pulsa 1x a cada ~3s,
-// moldura em formato de olho, tudo girando devagar e ondulando ~3%.
+// Esfera neural 3D — portada de /home/mathdev/Downloads/JARVIS.html (mesma
+// renderização 3D: câmara com perspectiva, neurônios em duas cascas Fibonacci,
+// dendritos em 3 níveis, axônios Bézier com impulsos, bloom offscreen).
+// Diferenças vs. a referência: canvas dimensiona para o viewport (não fixo),
+// poeira um pouco maior, e o painel/HUD são do app (IDs diferentes).
 
 (function () {
-  const canvas = document.getElementById('fx-orb');
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
+  var c = document.getElementById('fx-orb');
+  if (!c) return;
+  var x = c.getContext('2d');
 
-  let W = 0;
-  let H = 0;
-
-  function resize() {
-    const DPR = Math.min(2, window.devicePixelRatio || 1);
-    W = canvas.parentElement.clientWidth;
-    H = canvas.parentElement.clientHeight;
-    canvas.width = Math.max(1, Math.floor(W * DPR));
-    canvas.height = Math.max(1, Math.floor(H * DPR));
-    canvas.style.width = `${W}px`;
-    canvas.style.height = `${H}px`;
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  // Canvas raiz dimensionado pela menor dimensão do viewport (square, centrado pelo CSS)
+  var W = 0;
+  function fit() {
+    var m = Math.min(window.innerWidth, window.innerHeight);
+    var size = Math.max(480, Math.min(1400, Math.floor(m)));
+    W = size;
+    c.width = size;
+    c.height = size;
+    off.width = size;
+    off.height = size;
+    layout();
   }
-  resize();
-  window.addEventListener('resize', resize);
-
-  // ---------- PRNG determinístico ----------
-  let seed = 20261117;
-  function rand() {
-    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-    return seed / 0x7fffffff;
-  }
-  const TAU = Math.PI * 2;
-
-  // ---------- Geometria dos neurônios ----------
-  // Casca externa: 76 neurônios na circunferência (círculo bem redondo)
-  // Casca interna: 28 neurônios no disco interno
-  const OUTER = 76;
-  const INNER = 28;
-  const NEURONS = [];
-
-  for (let i = 0; i < OUTER; i += 1) {
-    const angle = (i / OUTER) * TAU + (rand() - 0.5) * 0.03;
-    const rr = 1.0 + (rand() - 0.5) * 0.018;
-    NEURONS.push({
-      anchorAngle: angle,
-      anchorR: rr,
-      size: 2.6 + rand() * 2.6,
-      tw: rand() * TAU,
-      spd: 0.5 + rand() * 1.0,
-      orbitR: 10 + rand() * 12,          // órbita individual 10–22px
-      orbitSpeed: (0.4 + rand() * 0.6) * (rand() > 0.5 ? 1 : -1),
-      orbitPhase: rand() * TAU,
-    });
-  }
-  for (let i = 0; i < INNER; i += 1) {
-    const angle = rand() * TAU;
-    const rr = Math.sqrt(rand()) * 0.58;
-    NEURONS.push({
-      anchorAngle: angle,
-      anchorR: rr,
-      size: 2.0 + rand() * 2.3,
-      tw: rand() * TAU,
-      spd: 0.5 + rand() * 1.1,
-      orbitR: 10 + rand() * 12,
-      orbitSpeed: (0.4 + rand() * 0.6) * (rand() > 0.5 ? 1 : -1),
-      orbitPhase: rand() * TAU,
-    });
+  function layout() {
+    cx = W / 2;
+    cy = W / 2;
   }
 
-  // Posição base de cada neurônio (em fração do raio da esfera, antes da órbita)
-  function anchorPos(n, t, rot, unit) {
-    const a = n.anchorAngle + rot;
-    const wobble = 1 + 0.03 * Math.sin(t * 0.0009 + n.anchorAngle * 3.1); // ondulação ~3%
-    const r = n.anchorR * unit * wobble;
-    return { ax: Math.cos(a) * r, ay: Math.sin(a) * r };
-  }
+  var cx = 0, cy = 0;
 
-  // Posição de render (com a órbita individual, seguindo o giro global)
-  function renderPos(n, t, rot, unit, cx, cy) {
-    const { ax, ay } = anchorPos(n, t, rot, unit);
-    const oa = n.orbitPhase + t * 0.001 * n.orbitSpeed * 2.2;
-    const px = ax + Math.cos(oa) * n.orbitR;
-    const py = ay + Math.sin(oa) * n.orbitR;
-    return { x: cx + px, y: cy + py };
-  }
+  // Offscreen: toda a cena é desenhada aqui, depois recebe 2 passes de blur (bloom)
+  var off = document.createElement('canvas');
+  var o = off.getContext('2d');
 
-  // ---------- Dendritos (3 níveis, afilando) — coords locais do neurônio ----------
-  const DEND_LEVELS = [0.055, 0.033, 0.02]; // fração do raio
-  for (const n of NEURONS) {
-    n.dendrites = [];
-    const branches = 5 + Math.floor(rand() * 2); // 5–6 galhos primários
-    for (let b = 0; b < branches; b += 1) {
-      const baseAngle = rand() * TAU;
-      // nível 1
-      const l1 = DEND_LEVELS[0] * (0.7 + rand() * 0.6);
-      const a1 = baseAngle;
-      const tip1 = { a: a1, l: l1 };
-      n.dendrites.push({ level: 1, angle: a1, len: l1, width: 1.6 });
-      // nível 2 (2–3 sub-galhos por ponta)
-      const sub2 = 2 + (rand() > 0.5 ? 1 : 0);
-      for (let s2 = 0; s2 < sub2; s2 += 1) {
-        const a2 = a1 + (rand() - 0.5) * 1.1;
-        const l2 = DEND_LEVELS[1] * (0.7 + rand() * 0.6);
-        n.dendrites.push({ level: 2, angle: a2, len: l1 + l2, width: 0.9, from: l1 });
-        // nível 3
-        const sub3 = 2;
-        for (let s3 = 0; s3 < sub3; s3 += 1) {
-          const a3 = a2 + (rand() - 0.5) * 1.2;
-          const l3 = DEND_LEVELS[2] * (0.7 + rand() * 0.7);
-          n.dendrites.push({ level: 3, angle: a3, len: l1 + l2 + l3, width: 0.5, from: l1 + l2 });
-        }
+  var hasF = 'filter' in x;
+  var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function R(a, b) { return a + Math.random() * (b - a); }
+  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function nz(a) { var l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+  function rv() { var a = R(0, 6.283), z = R(-1, 1), r = Math.sqrt(1 - z * z); return [r * Math.cos(a), r * Math.sin(a), z]; }
+  function add(a, b, k) { return [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]; }
+
+  var BP = [], NP = 0, OA = [], OB = [];
+  function addPt(p, a, b) { BP.push(p[0], p[1], p[2]); OA.push(a === undefined ? -1 : a); OB.push(b === undefined ? (a === undefined ? -1 : a) : b); return NP++; }
+
+  // Sprite de brilho (glow de cada ponto de luz)
+  var spr = document.createElement('canvas'); spr.width = spr.height = 64; var sg = spr.getContext('2d');
+  var gg = sg.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gg.addColorStop(0, 'rgba(255,236,185,1)'); gg.addColorStop(.2, 'rgba(255,165,55,.75)'); gg.addColorStop(.55, 'rgba(255,100,10,.2)'); gg.addColorStop(1, 'rgba(255,80,0,0)');
+  sg.fillStyle = gg; sg.fillRect(0, 0, 64, 64);
+
+  // Neurônios distribuídos em cascas esféricas (Fibonacci): externa e interna
+  var neurons = [];
+  var OUTER_R = 430;
+  var INNER_R = 235;
+
+  function shell(n, rad, inner) {
+    for (var i = 0; i < n; i += 1) {
+      var y = 1 - 2 * (i + .5) / n, r = Math.sqrt(1 - y * y), th = i * 2.39996;
+      var jt = inner ? .1 : .04;
+      var d = nz([Math.cos(th) * r + R(-jt, jt), y + R(-jt, jt), Math.sin(th) * r + R(-jt, jt)]);
+      var rr = rad * (inner ? R(.94, 1.06) : R(.985, 1.015));
+      var id = neurons.length, ou = rv(), ov = nz(cross(ou, rv()));
+      var p = [d[0] * rr, d[1] * rr, d[2] * rr];
+      var nr = {
+        id: id, d: d, p: p, inner: inner, r: rr,
+        soma: addPt(p, id),
+        lv: [[], [], []],
+        u: ou, v: ov,
+        A: R(10, 22), w: R(.35, .7) * (Math.random() < .5 ? 1 : -1), ph: R(0, 6.283),
+      };
+      var roots = inner ? 4 : 5;
+      for (var k = 0; k < roots; k += 1) {
+        var sgn = Math.random() < (inner ? .5 : .2) ? 1 : -1;
+        var dir = nz(add(rv(), d, sgn * R(.2, .9)));
+        mk(nr.soma, p, dir, inner ? R(40, 65) : R(45, 80), 0, nr);
       }
+      neurons.push(nr);
     }
   }
 
-  // ---------- Axônios: ligar cada neurônio aos 3 vizinhos mais próximos ----------
-  const edgesSet = new Set();
-  const edges = [];
-  const anchorCache = NEURONS.map((n) => ({ x: Math.cos(n.anchorAngle) * n.anchorR, y: Math.sin(n.anchorAngle) * n.anchorR }));
-  for (let i = 0; i < NEURONS.length; i += 1) {
-    const dists = [];
-    for (let j = 0; j < NEURONS.length; j += 1) {
-      if (i === j) continue;
-      dists.push({ j, d: Math.hypot(anchorCache[i].x - anchorCache[j].x, anchorCache[i].y - anchorCache[j].y) });
-    }
-    dists.sort((a, b) => a.d - b.d);
-    for (let k = 0; k < Math.min(3, dists.length); k += 1) {
-      const j = dists[k].j;
-      const key = i < j ? `${i}-${j}` : `${j}-${i}`;
-      if (edgesSet.has(key)) continue;
-      edgesSet.add(key);
-      edges.push({ a: i, b: j, curve: (rand() - 0.5) * 0.5 });
+  function mk(i0, p0, d, len, lv, nr) {
+    var d1 = nz(add(d, rv(), .45));
+    var c1 = add(p0, d1, len * .5);
+    var ic = addPt(c1, nr.id);
+    var d2 = nz(add(d1, rv(), .55));
+    var e = add(c1, d2, len * .5);
+    var ie = addPt(e, nr.id);
+    nr.lv[lv].push([i0, ic, ie]);
+    if (lv < 2) {
+      mk(ie, e, nz(add(d2, rv(), .7)), len * .72, lv + 1, nr);
+      mk(ie, e, nz(add(d2, rv(), .7)), len * .72, lv + 1, nr);
     }
   }
 
-  // Impulsos elétricos viajando pelos axônios (1 a cada ~2 axônios)
-  const impulses = [];
-  for (let i = 0; i < edges.length; i += 1) {
-    if (i % 2 === 0 && impulses.length < 90) {
-      impulses.push({
-        e: i,
-        t: rand(),
-        speed: 0.16 + rand() * 0.22,
-        size: 1.4 + rand() * 1.6,
-        delay: rand() * 2,
+  shell(76, OUTER_R, false);
+  shell(28, INNER_R, true);
+
+  // Axônios: curvas Bézier entre neurônios próximos
+  var axons = [], seen = {};
+  function dist(a, b) { return Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1], a.p[2] - b.p[2]); }
+  function link(ia, ib) {
+    var key = Math.min(ia, ib) * 1000 + Math.max(ia, ib);
+    if (seen[key]) return;
+    seen[key] = 1;
+    var a = neurons[ia], b = neurons[ib], c1, c2;
+    if (a.inner === b.inner) {
+      var m = add(a.p, b.p, 1), mo = nz(m), rr = (a.r + b.r) / 2 * 1.1;
+      var mp = [mo[0] * rr, mo[1] * rr, mo[2] * rr];
+      c1 = add(add(a.p, add(mp, a.p, -1), .6), rv(), 14);
+      c2 = add(add(b.p, add(mp, b.p, -1), .6), rv(), 14);
+    } else {
+      var dv = add(b.p, a.p, -1);
+      c1 = add(add(a.p, dv, .33), rv(), 32);
+      c2 = add(add(a.p, dv, .66), rv(), 32);
+    }
+    axons.push({
+      i: [a.soma, addPt(c1, ia, ib), addPt(c2, ia, ib), b.soma],
+      n: Math.random() < .55 ? (Math.random() < .4 ? 2 : 1) : 0,
+      sp: R(.1, .3),
+      ph: R(0, 1),
+    });
+  }
+  neurons.forEach(function (a, ia) {
+    var cand = [];
+    neurons.forEach(function (b, ib) {
+      if (ia !== ib && a.inner === b.inner) cand.push([dist(a, b), ib]);
+    });
+    cand.sort(function (m, n) { return m[0] - n[0]; });
+    link(ia, cand[0][1]); link(ia, cand[1][1]);
+    if (a.inner) {
+      var best = null, bd = 1e9;
+      neurons.forEach(function (b, ib) {
+        if (!b.inner) { var dd = dist(a, b); if (dd < bd) { bd = dd; best = ib; } }
       });
+      link(ia, best);
     }
+  });
+  for (var q = 0; q < 8; q += 1) {
+    var ia = Math.floor(R(0, 76)), ib = Math.floor(R(0, 76));
+    if (ia !== ib) link(ia, ib);
   }
 
-  // ---------- Poeira luminosa (fundo) ----------
-  const DUST = 90;
-  const dust = [];
-  for (let i = 0; i < DUST; i += 1) {
-    dust.push({
-      x: rand(),
-      y: rand(),
-      r: 0.4 + rand() * 1.5,
-      alpha: 0.12 + rand() * 0.4,
-      vx: (rand() - 0.5) * 0.008,
-      vy: (rand() - 0.5) * 0.008,
-      tw: rand() * TAU,
-      spd: 0.4 + rand() * 1.2,
+  // Poeira luminosa (profundidade)
+  var dust = [];
+  for (var q2 = 0; q2 < 220; q2 += 1) {
+    var dd = rv(), rd = R(60, 500);
+    dust.push({ i: addPt([dd[0] * rd, dd[1] * rd, dd[2] * rd]), z: R(.7, 1.8), al: R(.25, .8), r: rd });
+  }
+
+  // ---------- Pré-processamento: buffers planos ----------
+  var BX = new Float32Array(NP), BY = new Float32Array(NP), BZ = new Float32Array(NP);
+  for (var k0 = 0; k0 < NP; k0 += 1) { BX[k0] = BP[k0 * 3]; BY[k0] = BP[k0 * 3 + 1]; BZ[k0] = BP[k0 * 3 + 2]; }
+  var OWA = new Int16Array(OA), OWB = new Int16Array(OB);
+  var NOX = new Float32Array(neurons.length), NOY = new Float32Array(neurons.length), NOZ = new Float32Array(neurons.length);
+  var OX = new Float32Array(NP), OY = new Float32Array(NP), OZ = new Float32Array(NP), OK = new Float32Array(NP);
+
+  function col(l, al) {
+    l = Math.max(0, l);
+    var g = Math.min(255, 115 + l * 40), b = Math.min(200, 12 + l * 40);
+    return 'rgba(255,' + (g | 0) + ',' + (b | 0) + ',' + Math.min(1, al * (.55 + l * .5)).toFixed(3) + ')';
+  }
+  function dp(z) { return Math.min(1, Math.max(0, (z + 480) / 960)); }
+  function glow(px, py, s, a) { o.globalAlpha = a; o.drawImage(spr, px - s / 2, py - s / 2, s, s); }
+
+  // ---------- Loop principal ----------
+  function frame(ms) {
+    var t = still ? 1 : ms / 1000;
+    var CY = 3.2, p = (t % CY) / CY, B = Math.exp(-Math.pow((p - .1) / .045, 2)), rs = 1 + .03 * B;
+    var wR = (p - .08) * 1100, wA = Math.max(0, 1 - p * 1.2);
+
+    var gy = .3, gx = .18, gz = t * .05;
+    var cY = Math.cos(gy), sY = Math.sin(gy), cX = Math.cos(gx), sX = Math.sin(gx), cZ = Math.cos(gz), sZ = Math.sin(gz);
+    // Matriz 3D (rotY ∘ rotX) e pequenas deformações senoidais por eixo
+    var m0 = cY, m1 = 0, m2 = sY, m3 = sX * sY, m4 = cX, m5 = -sX * cY, m6 = -cX * sY, m7 = sX, m8 = cX * cY;
+    var ex = 1 + .02 * Math.sin(t * .5), ey = 1 + .02 * Math.sin(t * .43 + 2), ez = 1 + .02 * Math.sin(t * .37 + 4);
+
+    // Órbita individual de cada soma
+    for (var k = 0; k < neurons.length; k += 1) {
+      var nr = neurons[k], an = nr.w * t + nr.ph, ca = Math.cos(an), sa = Math.sin(an);
+      NOX[k] = nr.A * (ca * nr.u[0] + sa * nr.v[0]);
+      NOY[k] = nr.A * (ca * nr.u[1] + sa * nr.v[1]);
+      NOZ[k] = nr.A * (ca * nr.u[2] + sa * nr.v[2]);
+    }
+
+    // Projeta todos os pontos (posição + perspectiva)
+    for (var k = 0; k < NP; k += 1) {
+      var x0 = BX[k], y0 = BY[k], z0 = BZ[k];
+      var r = Math.sqrt(x0 * x0 + y0 * y0 + z0 * z0) + 1e-6, dx = x0 / r, dy = y0 / r, dz = z0 / r;
+      var f = rs * (1 + .03 * Math.sin(dx * 2.3 + t * .7) + .028 * Math.sin(dy * 2.9 - t * .55 + 1.3) + .025 * Math.sin(dz * 2.6 + t * .45 + 2.1) + .015 * Math.sin((dx + dy) * 3.1 + t * .9));
+      var ox, oy, oz, a1 = OWA[k];
+      if (a1 >= 0) { var b1 = OWB[k]; ox = (NOX[a1] + NOX[b1]) * .5; oy = (NOY[a1] + NOY[b1]) * .5; oz = (NOZ[a1] + NOZ[b1]) * .5; }
+      else { var a2 = t * .3 + k; ox = 7 * Math.cos(a2); oy = 7 * Math.sin(a2); oz = 0; }
+      var wx = x0 * f * ex + ox, wy = y0 * f * ey + oy, wz = z0 * f * ez + oz;
+      var X0 = m0 * wx + m1 * wy + m2 * wz, Y0 = m3 * wx + m4 * wy + m5 * wz, Z = m6 * wx + m7 * wy + m8 * wz;
+      var kk = 2200 / (2200 - Z);
+      var X = X0 * cZ - Y0 * sZ, Y = X0 * sZ + Y0 * cZ;
+      OX[k] = cx + X * kk * scale(); OY[k] = cy + Y * kk * scale(); OZ[k] = Z * scale(); OK[k] = kk;
+    }
+
+    function lit(r0) { var q2 = (r0 - wR) / 90; return .5 + B * .4 + Math.exp(-q2 * q2) * wA * .5; }
+    function scale() { return W / 1200; }
+
+    // ===== Render no offscreen (composição aditiva) =====
+    o.setTransform(1, 0, 0, 1, 0, 0);
+    o.clearRect(0, 0, W, W);
+    o.globalCompositeOperation = 'lighter';
+    o.lineCap = 'round';
+    o.lineJoin = 'round';
+
+    var S = W / 1200; // escala geral
+
+    // Poeira
+    dust.forEach(function (d) {
+      var d1 = dp(OZ[d.i]);
+      o.fillStyle = col(lit(d.r), d.al * (.2 + .8 * d1));
+      var s = d.z * OK[d.i] * (.6 + d1 * .6) * S;
+      o.fillRect(OX[d.i] - s / 2, OY[d.i] - s / 2, s, s);
     });
+
+    // Axônios + impulsos elétricos
+    axons.forEach(function (a) {
+      var i0 = a.i[0], i1 = a.i[1], i2 = a.i[2], i3 = a.i[3];
+      var d1 = dp((OZ[i0] + OZ[i3]) / 2);
+      var L = lit(Math.hypot(BX[i0], BY[i0], BZ[i0]));
+      o.beginPath();
+      o.moveTo(OX[i0], OY[i0]);
+      o.bezierCurveTo(OX[i1], OY[i1], OX[i2], OY[i2], OX[i3], OY[i3]);
+      o.strokeStyle = col(L, .5 * (.2 + .9 * d1));
+      o.lineWidth = (.6 + d1 * .6) * S;
+      o.stroke();
+      for (var s = 0; s < a.n; s += 1) {
+        var u = (t * a.sp + a.ph + s * .5) % 1;
+        for (var tl = 0; tl < 4; tl += 1) {
+          var uu = u - tl * .018;
+          if (uu < 0) continue;
+          var w = 1 - uu, b0 = w * w * w, b1 = 3 * w * w * uu, b2 = 3 * w * uu * uu, b3 = uu * uu * uu;
+          var px = b0 * OX[i0] + b1 * OX[i1] + b2 * OX[i2] + b3 * OX[i3];
+          var py = b0 * OY[i0] + b1 * OY[i1] + b2 * OY[i2] + b3 * OY[i3];
+          glow(px, py, (12 - tl * 2.4) * (.6 + d1) * S, (.95 - tl * .2) * (.35 + .65 * d1));
+        }
+      }
+    });
+    o.globalAlpha = 1;
+
+    // Dendritos (ramificações por neurônio, 3 níveis)
+    neurons.forEach(function (nr) {
+      var d1 = dp(OZ[nr.soma]), L = lit(nr.r);
+      for (var lv = 0; lv < 3; lv += 1) {
+        o.beginPath();
+        nr.lv[lv].forEach(function (b) {
+          o.moveTo(OX[b[0]], OY[b[0]]);
+          o.quadraticCurveTo(OX[b[1]], OY[b[1]], OX[b[2]], OY[b[2]]);
+        });
+        o.strokeStyle = col(L, (.62 - lv * .1) * (.2 + .9 * d1));
+        o.lineWidth = (1.5 - lv * .4) * (.55 + d1 * .7) * S;
+        o.stroke();
+      }
+    });
+
+    // Corpos celulares
+    neurons.forEach(function (nr) {
+      var s = nr.soma, d1 = dp(OZ[s]), k = OK[s], L = lit(nr.r);
+      glow(OX[s], OY[s], (nr.inner ? 32 : 26) * k * (1 + B * .1) * S, (.5 + .5 * d1) * Math.min(1, .6 + L * .4));
+      o.globalAlpha = 1;
+      o.fillStyle = col(L + .8, .9 * (.4 + .6 * d1));
+      o.beginPath();
+      o.arc(OX[s], OY[s], (nr.inner ? 3.2 : 2.5) * k * S, 0, 6.283);
+      o.fill();
+    });
+    o.globalAlpha = 1;
+
+    // Núcleo maior, laranja, uma batida por ciclo
+    var cr = (105 + B * 26) * S;
+    var cg = o.createRadialGradient(cx, cy, 0, cx, cy, cr * 2.4);
+    cg.addColorStop(0, 'rgba(255,240,200,' + (.92 + B * .08) + ')');
+    cg.addColorStop(.16, 'rgba(255,170,60,.85)');
+    cg.addColorStop(.5, 'rgba(255,100,0,.28)');
+    cg.addColorStop(1, 'rgba(255,80,0,0)');
+    o.fillStyle = cg;
+    o.beginPath();
+    o.arc(cx, cy, cr * 2.4, 0, 6.283);
+    o.fill();
+
+    var dr = (62 + B * 10) * S;
+    var dg = o.createRadialGradient(cx, cy, 0, cx, cy, dr);
+    dg.addColorStop(0, 'rgba(255,250,235,1)');
+    dg.addColorStop(.55, 'rgba(255,190,90,.9)');
+    dg.addColorStop(1, 'rgba(255,120,20,0)');
+    o.fillStyle = dg;
+    o.beginPath();
+    o.arc(cx, cy, dr, 0, 6.283);
+    o.fill();
+
+    // Borda discreta em formato de olho
+    o.globalAlpha = 1;
+    o.lineCap = 'butt';
+    var R1 = 485 * S, R2 = 497 * S;
+    o.lineWidth = 1.2 * S;
+    o.strokeStyle = 'rgba(255,140,40,' + (.22 + B * .1).toFixed(3) + ')';
+    o.beginPath(); o.arc(cx, cy, R1, 0, 6.283); o.stroke();
+    o.lineWidth = .8 * S;
+    o.strokeStyle = 'rgba(255,120,30,.12)';
+    o.beginPath(); o.arc(cx, cy, R2, 0, 6.283); o.stroke();
+    o.lineWidth = 1 * S;
+    o.strokeStyle = 'rgba(255,150,50,.2)';
+    o.beginPath();
+    for (var tk = 0; tk < 90; tk += 1) {
+      var ta = tk * Math.PI / 45 + t * .05, tl = (tk % 5 === 0 ? 12 : 6) * S, tc = Math.cos(ta), ts = Math.sin(ta);
+      o.moveTo(cx + tc * (R1 - tl), cy + ts * (R1 - tl));
+      o.lineTo(cx + tc * R1, cy + ts * R1);
+    }
+    o.stroke();
+    o.lineWidth = 2.4 * S;
+    o.strokeStyle = 'rgba(255,170,70,' + (.3 + B * .1).toFixed(3) + ')';
+    o.beginPath(); o.arc(cx, cy, R1, -.38, .38); o.stroke();
+    o.beginPath(); o.arc(cx, cy, R1, Math.PI - .38, Math.PI + .38); o.stroke();
+    o.lineCap = 'round';
+
+    // ===== Composição final com bloom =====
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.clearRect(0, 0, W, W);
+    x.globalCompositeOperation = 'lighter';
+    var bg = x.createRadialGradient(cx, cy, 10, cx, cy, 540 * S);
+    bg.addColorStop(0, 'rgba(255,110,10,' + (.15 + B * .1) + ')');
+    bg.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = bg;
+    x.fillRect(0, 0, W, W);
+    if (hasF) {
+      x.filter = 'blur(18px)';
+      x.globalAlpha = .7;
+      x.drawImage(off, 0, 0);
+      x.filter = 'blur(4px)';
+      x.globalAlpha = .5;
+      x.drawImage(off, 0, 0);
+      x.filter = 'none';
+      x.globalAlpha = 1;
+    }
+    x.drawImage(off, 0, 0);
+
+    if (!still) requestAnimationFrame(frame);
   }
 
-  let rot = 0;
-  let last = 0;
-  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  function frame(now) {
-    requestAnimationFrame(frame);
-    const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
-    last = now;
-    if (!reduceMotion) rot += dt * 0.028; // giro "bem devagar" no próprio plano
-
-    ctx.clearRect(0, 0, W, H);
-
-    const cx = W / 2;
-    const cy = H / 2;
-    const unit = Math.min(W, H) * 0.40;   // raio da esfera neural
-    const R = unit;
-
-    // ===== Fundo: brilho radial laranja escuro no centro =====
-    let g = ctx.createRadialGradient(cx, cy, 0, cx, cy, unit * 1.35);
-    g.addColorStop(0, 'rgba(80,32,6,0.55)');
-    g.addColorStop(0.45, 'rgba(35,15,4,0.28)');
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-
-    // ===== Poeira luminosa =====
-    for (const d of dust) {
-      if (!reduceMotion) {
-        d.x += d.vx * dt * 10;
-        d.y += d.vy * dt * 10;
-        if (d.x < 0) d.x = 1; if (d.x > 1) d.x = 0;
-        if (d.y < 0) d.y = 1; if (d.y > 1) d.y = 0;
-      }
-      const tw = 0.6 + 0.4 * Math.sin(now * 0.001 * d.spd + d.tw);
-      ctx.beginPath();
-      ctx.fillStyle = `rgba(255,190,110,${(d.alpha * tw).toFixed(3)})`;
-      ctx.arc(d.x * W, d.y * H, d.r, 0, TAU);
-      ctx.fill();
-    }
-
-    // Posições renderizadas de todos os neurônios
-    const P = NEURONS.map((n) => renderPos(n, now, rot, unit, cx, cy));
-
-    // ===== Axônios (curvas Bézier) =====
-    ctx.globalCompositeOperation = 'lighter';
-    for (const e of edges) {
-      const a = P[e.a];
-      const b = P[e.b];
-      const mx = (a.x + b.x) / 2;
-      const my = (a.y + b.y) / 2;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const len = Math.hypot(dx, dy) || 1;
-      const nx = -dy / len;
-      const ny = dx / len;
-      const off = e.curve * len * 0.35;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.quadraticCurveTo(mx + nx * off, my + ny * off, b.x, b.y);
-      ctx.strokeStyle = 'rgba(255,140,30,0.22)';
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,190,80,0.10)';
-      ctx.lineWidth = 2.6;
-      ctx.stroke();
-    }
-
-    // ===== Impulsos elétricos (pontinhos com rastro) =====
-    if (!reduceMotion) {
-      for (const imp of impulses) {
-        imp.t += imp.speed * dt;
-        if (imp.t >= 1) {
-          imp.t = 0;
-          imp.delay = 0.4 + Math.random() * 2.2;
-        }
-        if (imp.delay > 0) {
-          imp.delay -= dt;
-          continue;
-        }
-        const e = edges[imp.e];
-        const a = P[e.a];
-        const b = P[e.b];
-        const mx = (a.x + b.x) / 2;
-        const my = (a.y + b.y) / 2;
-        const dxn = b.x - a.x;
-        const dyn = b.y - a.y;
-        const len = Math.hypot(dxn, dyn) || 1;
-        const nx = -dyn / len;
-        const ny = dxn / len;
-        const off = e.curve * len * 0.35;
-
-        // Ponto do pulso sobre a Bézier (aproximação por amostragem)
-        const bez = (t) => {
-          const mt = 1 - t;
-          return {
-            x: mt * mt * a.x + 2 * mt * t * (mx + nx * off) + t * t * b.x,
-            y: mt * mt * a.y + 2 * mt * t * (my + ny * off) + t * t * b.y,
-          };
-        };
-        const head = bez(imp.t);
-        const tailT = Math.max(0, imp.t - 0.07);
-        const tail = bez(tailT);
-
-        const grad = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
-        grad.addColorStop(0, 'rgba(255,150,40,0)');
-        grad.addColorStop(1, 'rgba(255,225,140,0.9)');
-        ctx.strokeStyle = grad;
-        ctx.lineWidth = imp.size;
-        ctx.beginPath();
-        ctx.moveTo(tail.x, tail.y);
-        ctx.lineTo(head.x, head.y);
-        ctx.stroke();
-
-        ctx.shadowBlur = 8;
-        ctx.shadowColor = 'rgba(255,220,130,0.9)';
-        ctx.fillStyle = 'rgba(255,240,190,0.95)';
-        ctx.beginPath();
-        ctx.arc(head.x, head.y, imp.size * 0.8, 0, TAU);
-        ctx.fill();
-        ctx.shadowBlur = 0;
-      }
-    }
-
-    // ===== Neurônios: dendritos + corpo celular =====
-    for (let i = 0; i < NEURONS.length; i += 1) {
-      const n = NEURONS[i];
-      const P0 = P[i];
-      const tw = 0.72 + 0.28 * Math.sin(now * 0.0011 * n.spd + n.tw);
-
-      // Dendritos (3 níveis, afilando)
-      for (const d of n.dendrites) {
-        const a = d.angle + rot;  // acompanha o giro global
-        const from = d.from || 0;
-        const len0 = from * unit;
-        const len1 = d.len * unit;
-        const x0 = P0.x + Math.cos(a) * len0;
-        const y0 = P0.y + Math.sin(a) * len0;
-        const x1 = P0.x + Math.cos(a) * len1;
-        const y1 = P0.y + Math.sin(a) * len1;
-        ctx.strokeStyle = `rgba(255,150,45,${(0.34 + 0.3 * tw).toFixed(3)})`;
-        ctx.lineWidth = d.width;
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(x1, y1);
-        ctx.stroke();
-      }
-
-      // Corpo celular: halo + núcleo brilhante
-      const bodyR = n.size * (0.8 + 0.4 * tw);
-      ctx.shadowBlur = 12 * tw;
-      ctx.shadowColor = 'rgba(255,166,60,0.95)';
-      ctx.fillStyle = `rgba(255,214,130,${(0.75 + 0.25 * tw).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.arc(P0.x, P0.y, bodyR, 0, TAU);
-      ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = `rgba(255,255,235,${(0.5 + 0.5 * tw).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.arc(P0.x, P0.y, bodyR * 0.45, 0, TAU);
-      ctx.fill();
-    }
-
-    // ===== Núcleo central (pulso único a cada ~3s, sem anéis) =====
-    const PHASE = (now % 3000) / 3000;
-    const bump = Math.exp(-Math.pow(PHASE * 3.4, 2.6));  // gaussiana suave, 1x/3s
-    const coreGain = 1 + 0.26 * bump;
-    const coreR = R * 0.26 * coreGain;
-
-    g = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR);
-    g.addColorStop(0, 'rgba(255,255,255,1)');
-    g.addColorStop(0.18, 'rgba(255,246,200,0.98)');
-    g.addColorStop(0.42, 'rgba(255,205,90,0.88)');
-    g.addColorStop(0.72, 'rgba(255,140,30,0.4)');
-    g.addColorStop(1, 'rgba(255,110,10,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(cx, cy, coreR, 0, TAU);
-    ctx.fill();
-
-    // Halo amplo do núcleo
-    g = ctx.createRadialGradient(cx, cy, coreR * 0.5, cx, cy, R * 0.62);
-    g.addColorStop(0, `rgba(255,205,95,${0.32 + 0.22 * bump})`);
-    g.addColorStop(0.55, 'rgba(255,140,35,0.12)');
-    g.addColorStop(1, 'rgba(255,120,20,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(cx, cy, R * 0.62, 0, TAU);
-    ctx.fill();
-
-    ctx.globalCompositeOperation = 'source-over';
-
-    // ===== Moldura "olho" em volta =====
-    ctx.globalCompositeOperation = 'lighter';
-    // Anel fino principal
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, R * 1.045, R * 0.97, 0, 0, TAU);
-    ctx.strokeStyle = 'rgba(255,170,60,0.5)';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-    // Segundo anel mais apagado por fora
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, R * 1.11, R * 1.03, 0, 0, TAU);
-    ctx.strokeStyle = 'rgba(255,150,45,0.16)';
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
-    // Marquinhas pequenas como a íris (ticks)
-    const TICKS = 56;
-    for (let i = 0; i < TICKS; i += 1) {
-      const a = (i / TICKS) * TAU;
-      const long = i % 7 === 0;
-      const r1 = R * (1.045 + 0.035);
-      const r2 = R * (1.045 + (long ? 0.075 : 0.05));
-      ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1 * 0.928);
-      ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2 * 0.928);
-      ctx.strokeStyle = `rgba(255,180,80,${long ? 0.5 : 0.3})`;
-      ctx.lineWidth = long ? 1.8 : 1.1;
-      ctx.stroke();
-    }
-    // Dois arcos mais marcados nas laterais (pálpebra)
-    for (const side of [-1, 1]) {
-      const a0 = side < 0 ? Math.PI * 0.62 : Math.PI * 1.62;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, R * 1.06, R * 0.985, 0, a0 - 0.42, a0 + 0.42);
-      ctx.strokeStyle = 'rgba(255,190,80,0.85)';
-      ctx.lineWidth = 4.4;
-      ctx.shadowBlur = 14;
-      ctx.shadowColor = 'rgba(255,160,60,0.9)';
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-    }
-    ctx.globalCompositeOperation = 'source-over';
-  }
-
+  fit();
+  window.addEventListener('resize', fit);
   requestAnimationFrame(frame);
 })();
