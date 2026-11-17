@@ -21,8 +21,9 @@
   function createVAD(options) {
     const opts = options ?? {};
 
-    const floor = opts.floor ?? 0.012;        // piso absoluto de energia (RMS 0..1)
-    const ratio = opts.ratio ?? 3.0;          // limiar = ruído de fundo × ratio
+    const floor = opts.floor ?? 0.004;        // piso absoluto de energia (RMS 0..1) — microfones analógicos são quietos
+    const ratio = opts.ratio ?? 2.2;          // limiar = ruído de fundo × ratio
+    const maxFloor = opts.maxFloor ?? 0.06;   // teto do limiar adaptativo (ruído constante não vira "fala fantasma")
     const hangMs = opts.hangMs ?? 1300;       // silêncio para considerar a fala encerrada
     const minSpeechMs = opts.minSpeechMs ?? 350; // fala mínima para habilitar o endpoint
     const noSpeechTimeoutMs = opts.noSpeechTimeoutMs ?? 8000;
@@ -38,7 +39,7 @@
     function frame(rms, now) {
       if (startAt < 0) startAt = now;
 
-      const threshold = Math.max(floor, noiseEMA * ratio);
+      const threshold = Math.min(maxFloor, Math.max(floor, noiseEMA * ratio));
       const isVoice = rms > threshold;
 
       if (isVoice) {

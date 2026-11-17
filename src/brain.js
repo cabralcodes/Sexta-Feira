@@ -60,6 +60,24 @@ async function fastPath(text) {
 
   if (/^[-+*/^%().\d\s,x×÷]+$/.test(t) && /\d/.test(t)) return calcular(t);
 
+  // Identidade — resposta instantânea local, sem gastar IA
+  if (/^(quem é você|quem é ela|quem é vc|quem é voce|o que é você|o que você é|quem você é|qual (é o )?seu nome|qual (é o )?teu nome|quem tá falando|com quem eu falo|quem tu és)(\s*\?)?$/i.test(t)) {
+    return 'Sou a Sexta-Feira, sua assistente pessoal de desktop. Fui feita para conversar com você, dizer a hora, o clima, a previsão do tempo e fazer contas — tudo local e grátis.';
+  }
+
+  // Cumprimentos — mesmo estilo (usa a saudação do usuário, senão a hora local)
+  if (/^(bom dia|boa tarde|boa noite|oi|olá|opa|e aí|salve|hey)(\s*[!?,.])?$/i.test(t)) {
+    let saud;
+    if (/bom dia/i.test(t)) saud = 'Bom dia';
+    else if (/boa tarde/i.test(t)) saud = 'Boa tarde';
+    else if (/boa noite/i.test(t)) saud = 'Boa noite';
+    else {
+      const h = new Date().getHours();
+      saud = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+    }
+    return `${saud}! Em que posso te ajudar?`;
+  }
+
   // Hora
   if (/(que horas|horas s[aã]o|hora agora|qual (é|e) a hora|me diga as horas|^hora$|horário agora)/i.test(t)) {
     return getHora();
@@ -117,6 +135,14 @@ const PROVIDERS = {
     model: () => process.env.SEXTA_FEIRA_OLLAMA_MODEL || 'qwen3:4b-instruct-2507-q4_K_M',
     label: 'ollama',
   },
+  cerebras: {
+    // Cerebras Inference — gratuito, OpenAI-compatible, latência baixíssima
+    // Chave em https://cloud.cerebras.ai/keys
+    baseURL: 'https://api.cerebras.ai/v1',
+    apiKey: () => process.env.CEREBRAS_API_KEY,
+    model: () => process.env.SEXTA_FEIRA_CEREBRAS_MODEL || 'llama-3.3-70b',
+    label: 'cerebras',
+  },
 };
 
 function resolveProvider() {
@@ -124,6 +150,7 @@ function resolveProvider() {
   if (explicit && PROVIDERS[explicit]) return explicit;
   if (process.env.GROQ_API_KEY) return 'groq';
   if (process.env.GEMINI_API_KEY) return 'gemini';
+  if (process.env.CEREBRAS_API_KEY) return 'cerebras';
   return 'ollama';
 }
 
