@@ -1,8 +1,8 @@
 'use strict';
 
 // Sexta-Feira — renderer (lógica da UI)
-// Voz: push-to-talk offline via Vosk (pt_BR) + fala via speechSynthesis
-// (com fallback para o Piper offline, se instalado).
+// Voz: push-to-talk via botão-orbe (STT offline faster-whisper ou Groq) e fala
+// via speechSynthesis (com fallback para o Piper offline).
 
 const api = window.sextaFeira ?? {
   minimize: () => {},
@@ -26,6 +26,11 @@ const btnMinimize = document.getElementById('btn-minimize');
 const btnClose = document.getElementById('btn-close');
 const listeningIndicator = document.getElementById('listening-indicator');
 const listeningText = document.getElementById('listening-text');
+const stateLine = document.getElementById('state-line');
+const replyLine = document.getElementById('reply-line');
+const btnChat = document.getElementById('btn-chat');
+const conversationOverlay = document.getElementById('conversation-overlay');
+const btnCloseOverlay = document.getElementById('btn-close-overlay');
 const clockEl = document.getElementById('clock');
 const dateEl = document.getElementById('date');
 
@@ -36,10 +41,32 @@ const EMPTY_STATE_HTML = `
       <circle cx="16" cy="16" r="5.5" fill="currentColor"/>
     </svg>
     <p>Olá. Eu sou a <strong>Sexta-Feira</strong>, sua assistente pessoal.<br>
-    Pergunte pelas horas, a data, o clima — ou toque no microfone e fale.</p>
+    Pergunte horas, clima e previsão — ou toque na orbe e fale.</p>
   </div>`;
 
 let isBusy = false;
+
+function setStateLine(text) {
+  if (stateLine) stateLine.textContent = text;
+}
+
+function setReplyPreview(text) {
+  if (replyLine) replyLine.textContent = text;
+}
+
+function toggleConversation(force) {
+  if (!conversationOverlay) return;
+  const show = force !== undefined ? force : conversationOverlay.hidden;
+  conversationOverlay.hidden = !show;
+  btnChat?.setAttribute('aria-pressed', String(show));
+  btnChat?.classList.toggle('is-active', show);
+}
+
+if (btnChat) btnChat.addEventListener('click', () => toggleConversation());
+if (btnCloseOverlay) btnCloseOverlay.addEventListener('click', () => toggleConversation(false));
+window.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') toggleConversation(false);
+});
 
 /* ---------- Utilitários de UI ---------- */
 
@@ -115,6 +142,8 @@ async function sendText(text) {
   addMessage('user', text);
   isBusy = true;
   btnSend.disabled = true;
+  btnMic.classList.add('is-busy');
+  setStateLine('pensando…');
 
   const thinking = addThinkingBubble();
   try {
@@ -124,14 +153,18 @@ async function sendText(text) {
     thinking.remove();
     const replyText = result?.reply ?? '(sem resposta)';
     addMessage('assistant', replyText, result?.via);
+    setReplyPreview(replyText);
     speak(replyText);
   } catch (err) {
     thinking.remove();
     console.error('Falha ao falar com o cérebro:', err);
     addMessage('assistant', 'Tive um problema ao pensar agora. Tente de novo.', 'error');
+    setReplyPreview('falhei ao processar a sua pergunta. veja o detalhe na conversa.');
   } finally {
     isBusy = false;
     btnSend.disabled = false;
+    btnMic.classList.remove('is-busy');
+    if (!voiceEnabled) setStateLine('sistema pronto');
     input.focus();
   }
 }
@@ -185,6 +218,7 @@ function setListening(active) {
   btnMic.classList.toggle('is-listening', active);
   btnMic.setAttribute('aria-pressed', String(active));
   listeningIndicator.hidden = !active;
+  setStateLine(active ? 'ouvindo…' : 'sistema pronto');
 }
 
 let piperHintShown = false;
@@ -200,13 +234,18 @@ function stopSpeaking() {
     } catch { /* já parado */ }
     currentAudio = null;
   }
+  btnMic.classList.remove('is-speaking');
 }
 
 async function speak(text) {
-  if (!voiceEnabled) return;
+  if (!voiceEnabled) {
+    setStateLine('sistema pronto');
+    return;
+  }
 
   // Nunca duas falas por cima: interrompe o que estiver tocando
   stopSpeaking();
+  setStateLine('falando…');
 
   // 1) Vozes do sistema via speechSynthesis (se houver, ex.: espeak-ng instalado)
   const voices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
@@ -216,12 +255,22 @@ async function speak(text) {
     utterance.lang = 'pt-BR';
     utterance.voice = ptVoice;
     utterance.rate = 1.02;
+    btnMic.classList.add('is-speaking');
+    const done = () => {
+      btnMic.classList.remove('is-speaking');
+      setStateLine('sistema pronto');
+    };
+    utterance.onend = done;
+    utterance.onerror = done;
     speechSynthesis.speak(utterance);
     return;
   }
 
   // 2) Fallback: Piper offline (sem vozes no sistema)
-  if (!api.voice) return;
+  if (!api.voice) {
+    setStateLine('sistema pronto');
+    return;
+  }
   try {
     const status = await api.voice.status();
     if (!status?.piper) {
@@ -229,16 +278,26 @@ async function speak(text) {
         piperHintShown = true;
         addMessage('system', 'Sem voz no sistema: rode packaging/install-piper.sh uma vez para ativar a fala offline (pt_BR).');
       }
+      setStateLine('sistema pronto');
       return;
     }
     const { file } = await api.voice.say(text);
     const audio = new Audio(`file://${file}`);
     currentAudio = audio;
+    btnMic.classList.add('is-speaking');
     audio.onended = () => {
       if (currentAudio === audio) currentAudio = null;
+      btnMic.classList.remove('is-speaking');
+      setStateLine('sistema pronto');
+    };
+    audio.onerror = () => {
+      btnMic.classList.remove('is-speaking');
+      setStateLine('sistema pronto');
     };
     await audio.play();
   } catch (err) {
+    btnMic.classList.remove('is-speaking');
+    setStateLine('sistema pronto');
     console.error('Falha na síntese de fala:', err);
   }
 }
@@ -314,6 +373,7 @@ async function startListening() {
 
 async function stopListening() {
   setListening(false);
+  setStateLine('processando o que você disse…');
 
   try { micProcessor?.disconnect(); } catch { /* já desconectado */ }
   try { micSource?.disconnect(); } catch { /* já desconectado */ }
