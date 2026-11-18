@@ -9,6 +9,7 @@ const api = window.sextaFeira ?? {
   close: () => {},
   toggleAlwaysOnTop: () => {},
   sendMessage: null,
+  onVoiceToggle: null,
   voice: null,
   stt: null,
   music: null,
@@ -390,7 +391,7 @@ async function startListening() {
   // VAD novo a cada sessão de escuta
   vad = vadLib ? vadLib.createVAD({ frameMs: 256, hangMs: 1300 }) : null;
   vadFired = false;
-  if (listeningText) listeningText.textContent = 'ouvindo… fale agora (~1,3s de silêncio encerra)';
+  if (listeningText) listeningText.textContent = 'ouvindo… (F9 para parar)';
 
   micProcessor.onaudioprocess = (event) => {
     if (!isListening) return;
@@ -445,14 +446,21 @@ async function stopListening() {
   else addMessage('system', 'Não ouvi nada. Tente de novo.');
 }
 
-btnMic.addEventListener('click', () => {
+function toggleListening() {
   if (isListening) {
     stopListening();
     return;
   }
   stopSpeaking(); // interrompe a fala dela — sua pergunta fura a fila
   startListening();
-});
+}
+
+btnMic.addEventListener('click', toggleListening);
+
+// Atalho global (F9 por padrão, SEXTA_FEIRA_HOTKEY no .env): mesma ação do botão
+if (api.onVoiceToggle) {
+  api.onVoiceToggle(() => toggleListening());
+}
 
 /* ---------- Controles da janela (fullscreen: só fechar) ---------- */
 

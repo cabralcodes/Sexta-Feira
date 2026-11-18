@@ -16,7 +16,7 @@ Assistente pessoal de desktop inspirado no [Kobi](https://hiagorzandonadi.github
 - **Electron** (janela frameless, always-on-top)
 - Renderer **vanilla** HTML/CSS/JS (sem framework)
 - Cérebro: API compatível com OpenAI (Groq / Gemini Flash-Lite / Ollama local)
-- Voz: `SpeechRecognition` + `speechSynthesis` (pt-BR)
+- Voz: `SpeechRecognition` + `speechSynthesis` (pt-BR) · **atalho global: `F9`** (troque com `SEXTA_FEIRA_HOTKEY` no `.env`)
 
 ## Como rodar
 
@@ -26,6 +26,8 @@ npm start
 ```
 
 ### Voz (etapa 3)
+
+Push-to-talk com atalho global **F9**: pressione de qualquer lugar (mesmo sem o app em foco) para iniciar/parar a escuta. Também dá para tocar na orbe/botão de microfone na tela. Troque o atalho com `SEXTA_FEIRA_HOTKEY=…` no `.env`.
 
 Push-to-talk **100% offline**: toque no microfone, fale ("que horas são") e a resposta chega por texto — e **falada**, se a voz estiver ativada (botão de alto-falante ao lado do pin; preferência salva).
 
