@@ -37,7 +37,7 @@ Push-to-talk **100% offline**: toque no microfone, fale ("que horas são") e a r
   Medido nesta máquina (Ryzen 5 5500): `small` ≈ 1,8s · `medium` ≈ 4,8s · `large-v3-turbo` ≈ 7s — qualidade cresce na mesma ordem (o turbo foi o único a acertar "vai chover amanhã" no áudio sintético). Para trocar, edite `SEXTA_FEIRA_WHISPER_MODEL=small|medium|large-v3-turbo` no `.env`.
   O microfone captura via `getUserMedia` → PCM 16 kHz → o processo principal transcreve no fim do push-to-talk (VAD com ~1,3s de silêncio encerra).
 - **Trocar de motor** (sem mexer no código): `.env` → `SEXTA_FEIRA_STT_ENGINE=whisper` (padrão, offline) · `groq` (online, grátis, ~1000 req/dia; crie a chave em console.groq.com/keys e defina `GROQ_API_KEY`) · `vosk` (legado, mais rápido e menos preciso). O caminho do `groq` (modelo `whisper-large-v3-turbo`) está implementado mas **não testado** — sem uma chave no momento. Dois passos quando quiser ligá-lo: 1) criar a chave, 2) trocar a env.
-- **Fala**: vozes do sistema (`speechSynthesis`) quando existem; senão o **Piper** (`packaging/install-piper.sh`).
+- **Fala**: vozes do sistema (`speechSynthesis`) quando existem; se `FISH_API_KEY` estiver no `.env`, a voz sai neural pelo **Fish Audio** (`s2.1-pro-free`, grátis até pelo menos 30/11/2026, online); senão cai no **Piper** (`packaging/install-piper.sh`, offline).
 
 ## Abrir como aplicativo
 
