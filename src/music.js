@@ -4,7 +4,7 @@
 // Funciona com qualquer player MPRIS da sessão: Spotify, Firefox, Chromium
 // (YouTube/YouTube Music), VLC, MPV… usa gdbus (ausente só em sistemas sem glib2).
 
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
 const { ensureSpotifyOnFocusedScreen } = require('./spotify');
 
 const MPRIS_IFACE = 'org.mpris.MediaPlayer2.Player';
@@ -118,6 +118,70 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+async function play() {
+  const p = await findPlayer();
+  if (p) {
+    try {
+      await dbus(p, `${MPRIS_IFACE}.Play`);
+      return 'Tocando.';
+    } catch (err) {
+      return `Não consegui tocar agora (${err.message}).`;
+    }
+  }
+  const ok = await ensureSpotifyOnFocusedScreen();
+  if (!ok) return 'Nenhum player aberto. Não consegui abrir o Spotify (ou ele não está instalado).';
+
+  // Aguarda o MPRIS do Spotify registrar e dá play
+  const deadline = Date.now() + 9000;
+  let spotifyPlayer = null;
+  while (Date.now() < deadline) {
+    try {
+      const players = await listPlayers();
+      spotifyPlayer = players.find((x) => /spotify/i.test(x)) ?? null;
+      if (spotifyPlayer) break;
+    } catch { /* tenta de novo */ }
+    await sleep(300);
+  }
+  if (spotifyPlayer) {
+    try {
+      await dbus(spotifyPlayer, `${MPRIS_IFACE}.Play`);
+      return 'Spotify aberto na tela em foco, tocando.';
+    } catch {
+      return 'Spotify aberto na tela em foco.';
+    }
+  }
+  return 'Spotify aberto na tela em foco.';
+}
+
+async function pause() {
+  const p = await findPlayer();
+  if (!p) return 'Nenhum player aberto para pausar.';
+  try {
+    await dbus(p, `${MPRIS_IFACE}.Pause`);
+    return 'Pausado.';
+  } catch {
+    return 'Não consegui pausar agora.';
+  }
+}
+
+// Só ABRIR o Spotify (sem tocar nada no que está tocando no momento)
+async function openSpotify() {
+  const ok = await ensureSpotifyOnFocusedScreen();
+  if (!ok) return 'Não consegui abrir o Spotify (ou ele não está instalado).';
+  return 'Spotify aberto na tela em foco.';
+}
+
+// "Toque <algo>": abre a busca do Spotify com o termo
+async function searchSpotify(term) {
+  const clean = String(term ?? '').replace(/["'.,,!?]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return play();
+  spawn('xdg-open', [`spotify:search:${encodeURIComponent(clean)}`], {
+    detached: true,
+    stdio: 'ignore',
+  }).unref();
+  return `Abri o Spotify na busca por "${clean}".`;
+}
+
 async function toggle() {
   const p = await findPlayer();
   if (p) {
@@ -193,4 +257,4 @@ async function status() {
   return `${verb}: ${artist}${truncate(meta.title, 90)}.`;
 }
 
-module.exports = { toggle, next, previous, status };
+module.exports = { toggle, play, pause, openSpotify, searchSpotify, next, previous, status };

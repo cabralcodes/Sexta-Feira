@@ -5,6 +5,9 @@ contextBridge.exposeInMainWorld('sextaFeira', {
   close: () => ipcRenderer.send('window:close'),
   toggleAlwaysOnTop: (value) => ipcRenderer.send('window:toggle-always-on-top', value),
   sendMessage: (text) => ipcRenderer.invoke('brain:send', text),
+  onVoiceToggle: (callback) => {
+    ipcRenderer.on('voice:toggle', () => callback());
+  },
   voice: {
     status: () => ipcRenderer.invoke('voice:status'),
     say: (text) => ipcRenderer.invoke('voice:say', text),

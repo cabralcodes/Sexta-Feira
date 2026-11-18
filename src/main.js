@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, session } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, session, globalShortcut } = require('electron');
 const path = require('path');
 const { reply } = require('./brain');
 const piper = require('./piper');
@@ -135,9 +135,27 @@ app.whenReady().then(() => {
 
   createWindow();
 
+  // Atalho GLOBAL para ativar/parar a escuta (padrão: F9; troque com SEXTA_FEIRA_HOTKEY)
+  const hotkey = (process.env.SEXTA_FEIRA_HOTKEY || 'F9').trim();
+  try {
+    const ok = globalShortcut.register(hotkey, () => {
+      for (const w of BrowserWindow.getAllWindows()) {
+        if (!w.isDestroyed()) w.webContents.send('voice:toggle');
+      }
+    });
+    if (!ok) console.warn(`[hotkey] não foi possível registrar "${hotkey}" — outra app pode estar usando essa tecla`);
+    else console.log(`[hotkey] escuta no atalho global: ${hotkey}`);
+  } catch (err) {
+    console.error('[hotkey] erro ao registrar', hotkey, err);
+  }
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+});
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
 });
 
 app.on('window-all-closed', () => {

@@ -9,7 +9,7 @@
 const OpenAI = require('openai');
 const { loadEnv } = require('./env');
 const { getHora, getData, getClima, getPrevisao, calcular } = require('./tools');
-const { toggle: musicaToggle, next: musicaProxima, previous: musicaAnterior, status: musicaStatus } = require('./music');
+const { toggle: musicaToggle, play: musicaPlay, pause: musicaPause, openSpotify: musicaOpenSpotify, searchSpotify: musicaSearchSpotify, next: musicaProxima, previous: musicaAnterior, status: musicaStatus } = require('./music');
 
 loadEnv();
 
@@ -63,8 +63,29 @@ async function fastPath(text) {
 
   if (/^[-+*/^%().\d\s,x×÷]+$/.test(t) && /\d/.test(t)) return calcular(t);
 
+  // Abrir o Spotify (sem tocar no que estiver tocando no momento)
+  if (/^(abre|abra|abrir)\s+(o\s+)?spotify\b/i.test(t)) return musicaOpenSpotify();
+
+  // "toque <algo>" / "toque" sozinho → play via MPRIS; com termo → abre busca do Spotify
+  if (/^(tocar|toque|toca|play)\b/i.test(t)) {
+    const m2 = t.match(/^(?:tocar|toque|toca|play)\s*(.*)$/i);
+    const term = (m2?.[1] ?? '').trim();
+    const stripped = term
+      .replace(/(^|\s)(uma|um|alguma|algo|qualquer|continuar|resto|música|musica|coisa|nada|aí|lá|agora|por\s+favor|pra\s+mim|por\s+enquanto)(?=\s|$)/giu, ' ')
+      .replace(/^\s*(de|da|do)\s+/i, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!stripped) return musicaPlay();
+    return musicaSearchSpotify(stripped);
+  }
+
+  // "pause" / "pausa a música" / "pare" → pause direto (nunca retoma por engano)
+  if (/^(paus[ae]|pause|pare)\b/i.test(t) || /(paus[ae]|pause|pare)\s+(a\s+)?(m[úu]sica|spotify|v[ií]deo|player|isso|essa\s+m[úu]sica)/i.test(t)) {
+    return musicaPause();
+  }
+
   // Música/mídia (MPRIS) — antes da IA
-  if (/(tocar|toque|toca\s|spotify|pausar|pause|pule|pula\s|pr[óo]xim|o que est[áa] tocando|que m[úu]sica|qual m[úu]sica|volta\s+(a|para)\s+(a\s+)?(m[úu]sica|anterior)|anterior)/i.test(t)) {
+  if (/(spotify|pule|pula\s|pr[óo]xim|o que est[áa] tocando|que m[úu]sica|qual m[úu]sica|volta\s+(a|para)\s+(a\s+)?(m[úu]sica|anterior)|anterior)/i.test(t)) {
     if (/(pr[óo]xim|pule|pula\s|avan[cç]a|skip|passe|passa\s+a\s+m[úu]sica)/i.test(t)) return musicaProxima();
     if (/(anterior|volta\s+(a|para))/i.test(t)) return musicaAnterior();
     if (/(o que est[áa] tocando|que m[úu]sica|qual m[úu]sica|qual é a m[úu]sica)/i.test(t)) return musicaStatus();
@@ -269,6 +290,42 @@ const TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'musica_play',
+      description: 'Dá play/retoma a música do sistema; abre o Spotify se nada estiver tocando.',
+      parameters: { type: 'object', properties: {}, required: [] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'musica_pause',
+      description: 'Pausa a música/mídia do sistema (nunca despausa).',
+      parameters: { type: 'object', properties: {}, required: [] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'musica_open',
+      description: 'Só ABRE o Spotify (sem tocar/pausar nada que esteja tocando).',
+      parameters: { type: 'object', properties: {}, required: [] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'musica_search',
+      description: 'Abre a busca do Spotify com um termo (artista, música, playlist…).',
+      parameters: {
+        type: 'object',
+        properties: { termo: { type: 'string', description: 'O que buscar, ex.: "blinding lights".' } },
+        required: ['termo'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'musica_proxima',
       description: 'Pula para a próxima música/mídia do sistema (MPRIS).',
       parameters: { type: 'object', properties: {}, required: [] },
@@ -299,6 +356,10 @@ const TOOL_IMPL = {
   get_previsao: async (args) => getPrevisao({ cidade: args?.cidade, quando: args?.quando }),
   calcular: async (args) => calcular(args?.expressao),
   musica_toggle: async () => musicaToggle(),
+  musica_play: async () => musicaPlay(),
+  musica_pause: async () => musicaPause(),
+  musica_open: async () => musicaOpenSpotify(),
+  musica_search: async (args) => musicaSearchSpotify(args?.termo),
   musica_proxima: async () => musicaProxima(),
   musica_anterior: async () => musicaAnterior(),
   musica_status: async () => musicaStatus(),
