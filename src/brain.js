@@ -22,6 +22,7 @@ const SYSTEM_PROMPT = (() => {
     'Use as ferramentas disponíveis sempre que a pergunta envolver hora, data, clima (agora), previsão do tempo/chance de chuva ou contas.',
     'Ao relatar dados vindos de ferramentas, repita os números e as condições exatamente como retornados — nunca invente nem inverta.',
     'Sua previsão cobre apenas HOJE e AMANHÃ. Para outras datas, responda só com os dados de hoje/amanhã e avise que a previsão estendida ainda não está disponível.',
+    'Se o usuário pedir uma tarefa que você não consegue fazer (música, abrir apps, agenda, lembretes, etc.), responda exatamente: "Ainda não estou preparada para fazer isso." — não invente capacidades.',
     `Hoje é ${hoje}.`,
   ].join(' ');
 })();
@@ -39,6 +40,12 @@ function extractCity(t) {
   return candidate.length >= 2 && !/^(hoje|agora|amanhã|aí|aqui|lá)$/i.test(candidate)
     ? candidate
     : undefined;
+}
+
+// Coisas que ela AINDA não faz (música, apps, agenda, lembretes, sistema…) —
+// responder com honestidade em vez de deixar a IA alucinar um "comando".
+function unsupportedCapability(t) {
+  return /(tocar|toque|toca\s|ouve|spotify|pausar|pause|pule|pr[óo]xim|abre\s|abra\s|abrir\s|inicia\s+o\s+app|agenda|calend|lembra|lembrete|anota|marcar\s+reun|reunião|consulta|alarme|acordar|google|pesquis|busca\s+na\s+web|instalar|baixar|volume|wifi|wi-fi|bluetooth|modo\s+noturno|captura|screenshot|email|whatsapp|mensagem)/i.test(t);
 }
 
 async function fastPath(text) {
@@ -322,6 +329,14 @@ async function reply(text) {
   const local = await fastPath(clean);
   if (local !== null && local !== undefined) {
     return { reply: local, via: 'local' };
+  }
+
+  // Capacidade ainda não implementada → recusa honesta, sem chamar IA
+  if (unsupportedCapability(clean.toLowerCase())) {
+    return {
+      reply: 'Ainda não estou preparada para fazer isso. Hoje eu digo a hora, o clima, a previsão e faço contas.',
+      via: 'local',
+    };
   }
 
   const providers = candidateProviders();

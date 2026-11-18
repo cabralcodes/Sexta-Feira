@@ -1,17 +1,13 @@
 'use strict';
 
-// VAD (Voice Activity Detection) mínimo e adaptativo.
-// Funciona no browser (window.SextaVAD) e no Node (module.exports) — dá para testar no terminal.
-//
-// Estratégia: limiar de energia = max(piso fixo, ruído de fundo estimado × razão).
-// O ruído de fundo é uma média móvel exponencial dos frames "de silêncio" —
-// adapta-se à sala (ventilador, ar-condicionado) sem cortar a última palavra.
-//
+// VAD (Voice Activity Detection) com CALIBRAÇÃO: nos primeiros ~1s a sessão
+// mede o barulho de fundo do seu microfone (mediana dos frames) e define o
+// limiar relativo a ele — funciona em microfones silenciosos ou altos.
 // Estados retornados por frame():
-//   'idle'     — ainda não ouviu fala, aguardando
+//   'idle'     — calibrar ou aguardando a fala
 //   'hearing'  — ouviu fala, ainda pode continuar
-//   'endpoint' — fala detectada e silêncio persistiu (hangMs) → pode encerrar e enviar
-//   'timeout'  — abriu o microfone e não ouviu nada por noSpeechTimeoutMs
+//   'endpoint' — fala detectada e silêncio persistiu (hangMs) → encerra e envia
+//   'timeout'  — não ouviu nada por noSpeechTimeoutMs (desde a abertura do microfone)
 //   'max'      — duração máxima atingida
 
 (function (root, factory) {
@@ -21,33 +17,47 @@
   function createVAD(options) {
     const opts = options ?? {};
 
-    const floor = opts.floor ?? 0.004;        // piso absoluto de energia (RMS 0..1) — microfones analógicos são quietos
-    const ratio = opts.ratio ?? 2.2;          // limiar = ruído de fundo × ratio
-    const maxFloor = opts.maxFloor ?? 0.06;   // teto do limiar adaptativo (ruído constante não vira "fala fantasma")
-    const hangMs = opts.hangMs ?? 1300;       // silêncio para considerar a fala encerrada
-    const minSpeechMs = opts.minSpeechMs ?? 350; // fala mínima para habilitar o endpoint
+    const floor = opts.floor ?? 0.0035;      // piso absoluto mínimo
+    const calFrames = opts.calFrames ?? 4;   // ~1s de calibração
+    const floorMinFactor = opts.floorMinFactor ?? 1.4;
+    const noiseMinFactor = opts.noiseMinFactor ?? 1.9;
+    const hangMs = opts.hangMs ?? 1500;
+    const minSpeechMs = opts.minSpeechMs ?? 350;
     const noSpeechTimeoutMs = opts.noSpeechTimeoutMs ?? 8000;
     const maxMs = opts.maxMs ?? 25000;
-    const frameMs = opts.frameMs ?? 256;      // duração típica de 4096 amostras a 16 kHz
+    const frameMs = opts.frameMs ?? 256;
 
-    let noiseEMA = 0.005;
-    let speechFrames = 0;
-    let lastVoiceAt = -1;
     let startAt = -1;
+    let noiseFloor = 0;   // definido após a calibração
+    let calBuf = [];
+    let lastVoiceAt = -1;
+    let speechFrames = 0;
     let state = 'idle';
+
+    function percentile50(values) {
+      const sorted = [...values].sort((a, b) => a - b);
+      return sorted[Math.floor(sorted.length / 2)];
+    }
 
     function frame(rms, now) {
       if (startAt < 0) startAt = now;
 
-      const threshold = Math.min(maxFloor, Math.max(floor, noiseEMA * ratio));
+      // Fase de calibração: só acumula amostras, ainda não declara fala
+      if (calBuf.length < calFrames) {
+        calBuf.push(rms);
+        if (calBuf.length === calFrames) {
+          noiseFloor = Math.max(floor, percentile50(calBuf));
+        }
+        state = 'idle';
+        return state;
+      }
+
+      const threshold = Math.max(floor * floorMinFactor, noiseFloor * noiseMinFactor);
       const isVoice = rms > threshold;
 
       if (isVoice) {
         speechFrames += 1;
         lastVoiceAt = now;
-      } else {
-        // média móvel só do que é "silêncio" — fala alta não contamina a referência
-        noiseEMA = noiseEMA * 0.95 + rms * 0.05;
       }
 
       const speechMs = speechFrames * frameMs;
@@ -68,10 +78,11 @@
     }
 
     function reset() {
-      noiseEMA = 0.005;
-      speechFrames = 0;
-      lastVoiceAt = -1;
       startAt = -1;
+      noiseFloor = 0;
+      calBuf = [];
+      lastVoiceAt = -1;
+      speechFrames = 0;
       state = 'idle';
     }
 
@@ -79,6 +90,7 @@
       frame,
       reset,
       get state() { return state; },
+      get noiseFloor() { return noiseFloor; },
     };
   }
 

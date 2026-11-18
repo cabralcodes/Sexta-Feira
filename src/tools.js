@@ -19,9 +19,36 @@ const WMO = {
   95: 'trovoada', 96: 'trovoada com granizo', 99: 'trovoada com granizo forte',
 };
 
+/* ---------- Números por extenso (pt-BR) para a fala ---------- */
+const ONES = ['', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove'];
+const TEENS = ['dez', 'onze', 'doze', 'treze', 'catorze', 'quinze', 'dezesseis', 'dezessete', 'dezoito', 'dezenove'];
+const TENS = ['', '', 'vinte', 'trinta', 'quarenta', 'cinquenta'];
+
+function numeroPorExtenso(n) {
+  if (n === 0) return 'zero';
+  if (n < 10) return ONES[n];
+  if (n < 20) return TEENS[n - 10];
+  if (n % 10 === 0) return TENS[n / 10];
+  return `${TENS[Math.floor(n / 10)]} e ${ONES[n % 10]}`;
+}
+
+function hourWord(h) {
+  if (h === 0) return 'meia-noite';
+  if (h === 12) return 'meio-dia';
+  return numeroPorExtenso(h);
+}
+
 function getHora() {
-  const hora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  return `São ${hora}.`;
+  const now = new Date();
+  const h = now.getHours();
+  const m = now.getMinutes();
+
+  if (m === 0) {
+    if (h === 0) return 'É meia-noite.';
+    if (h === 12) return 'É meio-dia.';
+    return `São ${numeroPorExtenso(h)} horas em ponto.`;
+  }
+  return `São ${hourWord(h)} e ${numeroPorExtenso(m)}.`;
 }
 
 function getData() {
