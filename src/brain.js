@@ -9,6 +9,7 @@
 const OpenAI = require('openai');
 const { loadEnv } = require('./env');
 const { getHora, getData, getClima, getPrevisao, calcular } = require('./tools');
+const { toggle: musicaToggle, next: musicaProxima, previous: musicaAnterior, status: musicaStatus } = require('./music');
 
 loadEnv();
 
@@ -17,12 +18,13 @@ const SYSTEM_PROMPT = (() => {
     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   });
   return [
+    'Fale de você sempre em primeira pessoa — "eu sou a Sexta-Feira", "eu faço isso", "eu posso te ajudar" — nunca em terceira pessoa ("a Sexta-Feira faz…").',
     'Você é a Sexta-Feira, assistente pessoal de desktop do Matheus.',
     'Responda sempre em português do Brasil, de forma curta e direta (1 a 3 frases), sem emojis.',
-    'Use as ferramentas disponíveis sempre que a pergunta envolver hora, data, clima (agora), previsão do tempo/chance de chuva ou contas.',
+    'Use as ferramentas disponíveis sempre que a pergunta envolver hora, data, clima (agora), previsão do tempo/chance de chuva, música (tocar/pausar/próxima/o que está tocando) ou contas.',
     'Ao relatar dados vindos de ferramentas, repita os números e as condições exatamente como retornados — nunca invente nem inverta.',
     'Sua previsão cobre apenas HOJE e AMANHÃ. Para outras datas, responda só com os dados de hoje/amanhã e avise que a previsão estendida ainda não está disponível.',
-    'Se o usuário pedir uma tarefa que você não consegue fazer (música, abrir apps, agenda, lembretes, etc.), responda exatamente: "Ainda não estou preparada para fazer isso." — não invente capacidades.',
+    'Se o usuário pedir uma tarefa que você não consegue fazer (abrir apps, agenda, lembretes, etc.), responda exatamente: "Ainda não estou preparada para fazer isso." — não invente capacidades.',
     `Hoje é ${hoje}.`,
   ].join(' ');
 })();
@@ -45,7 +47,7 @@ function extractCity(t) {
 // Coisas que ela AINDA não faz (música, apps, agenda, lembretes, sistema…) —
 // responder com honestidade em vez de deixar a IA alucinar um "comando".
 function unsupportedCapability(t) {
-  return /(tocar|toque|toca\s|ouve|spotify|pausar|pause|pule|pr[óo]xim|abre\s|abra\s|abrir\s|inicia\s+o\s+app|agenda|calend|lembra|lembrete|anota|marcar\s+reun|reunião|consulta|alarme|acordar|google|pesquis|busca\s+na\s+web|instalar|baixar|volume|wifi|wi-fi|bluetooth|modo\s+noturno|captura|screenshot|email|whatsapp|mensagem)/i.test(t);
+  return /(abre\s|abra\s|abrir\s|inicia\s+o\s+app|agenda|calend|lembra|lembrete|anota|marcar\s+reun|reunião|consulta|alarme|acordar|google|pesquis|busca\s+na\s+web|instalar|baixar|volume|wifi|wi-fi|bluetooth|modo\s+noturno|captura|screenshot|email|whatsapp|mensagem)/i.test(t);
 }
 
 async function fastPath(text) {
@@ -60,6 +62,14 @@ async function fastPath(text) {
   if (m) return calcular(m[1]);
 
   if (/^[-+*/^%().\d\s,x×÷]+$/.test(t) && /\d/.test(t)) return calcular(t);
+
+  // Música/mídia (MPRIS) — antes da IA
+  if (/(tocar|toque|toca\s|spotify|pausar|pause|pule|pula\s|pr[óo]xim|o que est[áa] tocando|que m[úu]sica|qual m[úu]sica|volta\s+(a|para)\s+(a\s+)?(m[úu]sica|anterior)|anterior)/i.test(t)) {
+    if (/(pr[óo]xim|pule|pula\s|avan[cç]a|skip|passe|passa\s+a\s+m[úu]sica)/i.test(t)) return musicaProxima();
+    if (/(anterior|volta\s+(a|para))/i.test(t)) return musicaAnterior();
+    if (/(o que est[áa] tocando|que m[úu]sica|qual m[úu]sica|qual é a m[úu]sica)/i.test(t)) return musicaStatus();
+    return musicaToggle();
+  }
 
   // Identidade — resposta instantânea local, sem gastar IA
   if (/^(quem é você|quem é ela|quem é vc|quem é voce|o que é você|o que você é|quem você é|qual (é o )?seu nome|qual (é o )?teu nome|quem tá falando|com quem eu falo|quem tu és)(\s*\?)?$/i.test(t)) {
@@ -248,6 +258,38 @@ const TOOLS = [
       },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'musica_toggle',
+      description: 'Toca ou pausa a música/mídia do sistema (MPRIS: Spotify, Firefox, Chromium/YouTube, VLC…).',
+      parameters: { type: 'object', properties: {}, required: [] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'musica_proxima',
+      description: 'Pula para a próxima música/mídia do sistema (MPRIS).',
+      parameters: { type: 'object', properties: {}, required: [] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'musica_anterior',
+      description: 'Volta para a música/mídia anterior do sistema (MPRIS).',
+      parameters: { type: 'object', properties: {}, required: [] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'musica_status',
+      description: 'Diz qual música/mídia está tocando agora (artista e título) via MPRIS.',
+      parameters: { type: 'object', properties: {}, required: [] },
+    },
+  },
 ];
 
 const TOOL_IMPL = {
@@ -256,6 +298,10 @@ const TOOL_IMPL = {
   get_clima: async (args) => getClima(args?.cidade),
   get_previsao: async (args) => getPrevisao({ cidade: args?.cidade, quando: args?.quando }),
   calcular: async (args) => calcular(args?.expressao),
+  musica_toggle: async () => musicaToggle(),
+  musica_proxima: async () => musicaProxima(),
+  musica_anterior: async () => musicaAnterior(),
+  musica_status: async () => musicaStatus(),
 };
 
 async function callLlm(text, provider) {

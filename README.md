@@ -86,7 +86,7 @@ O app **recarrega sozinho** quando um arquivo do `src/` muda (janela recarrega p
 - [x] Janela mínima com botão de microfone e área de conversa
 - [x] Núcleo texto → resposta (hora, clima via Open-Meteo, data e calcular) com function calling
 - [x] Voz push-to-talk offline (faster-whisper large-v3-turbo pt-BR) + fala offline (Piper pt_BR) — auto-endpoint por VAD
-- [ ] Spotify/player via `playerctl` (sem Premium)
+- [x] Música via `playerctl`/MPRIS (tocar/pausar/próximo/voltar/status; botão no topo, sem Premium)
 - [ ] Agenda do dia (Google Calendar, `calendar.readonly`)
 - [ ] Wake word (por último — opcional)
 

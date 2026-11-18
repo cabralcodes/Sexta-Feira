@@ -11,6 +11,7 @@ const api = window.sextaFeira ?? {
   sendMessage: null,
   voice: null,
   stt: null,
+  music: null,
   platform: 'unknown',
 };
 
@@ -27,6 +28,7 @@ const levelBarFill = document.getElementById('level-bar-fill');
 const stateLine = document.getElementById('state-line');
 const responseArea = document.getElementById('response-area');
 const btnCommand = document.getElementById('btn-command');
+const btnMusic = document.getElementById('btn-music');
 const commandPanel = document.getElementById('command-panel');
 const btnChat = document.getElementById('btn-chat');
 const conversationOverlay = document.getElementById('conversation-overlay');
@@ -82,6 +84,19 @@ function toggleConversation(force) {
 
 if (btnChat) btnChat.addEventListener('click', () => toggleConversation());
 if (btnCloseOverlay) btnCloseOverlay.addEventListener('click', () => toggleConversation(false));
+
+// Botão de música: tocar/pausar no player MPRIS (Spotify, Firefox, Chromium…)
+if (btnMusic && api.music) {
+  btnMusic.addEventListener('click', async () => {
+    try {
+      const result = await api.music.toggle();
+      addMessage('assistant', result, 'local');
+      speak(result);
+    } catch (err) {
+      addMessage('assistant', `Não consegui controlar a música agora: ${err?.message ?? err}`, 'error');
+    }
+  });
+}
 window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') toggleConversation(false);
 });

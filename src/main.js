@@ -3,6 +3,7 @@ const path = require('path');
 const { reply } = require('./brain');
 const piper = require('./piper');
 const stt = require('./stt');
+const music = require('./music');
 
 // Desenvolvimento: recarrega a janela (renderer) ou reinicia o app (processo
 // principal) quando um arquivo muda. Desliga com SEXTA_FEIRA_NO_WATCH=1.
@@ -118,6 +119,12 @@ function createWindow() {
   ipcMain.handle('stt:start', async () => stt.start());
   ipcMain.handle('stt:chunk', async (_event, bytes) => stt.chunk(bytes));
   ipcMain.handle('stt:stop', async () => stt.stop());
+
+  // Música/mídia (MPRIS via D-Bus, sem playerctl)
+  ipcMain.handle('music:toggle', async () => music.toggle());
+  ipcMain.handle('music:next', async () => music.next());
+  ipcMain.handle('music:previous', async () => music.previous());
+  ipcMain.handle('music:status', async () => music.status());
 }
 
 app.whenReady().then(() => {

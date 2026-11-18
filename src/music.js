@@ -1,0 +1,165 @@
+'use strict';
+
+// Controle de mídia MPRIS pela sessão D-Bus — sem playerctl, sem instalar nada.
+// Funciona com qualquer player MPRIS da sessão: Spotify, Firefox, Chromium
+// (YouTube/YouTube Music), VLC, MPV… usa gdbus (ausente só em sistemas sem glib2).
+
+const { execFile } = require('child_process');
+
+const MPRIS_IFACE = 'org.mpris.MediaPlayer2.Player';
+const OBJ_PATH = '/org/mpris/MediaPlayer2';
+const TIMEOUT_MS = 4000;
+
+function gdbus(dest, method, ...args) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'gdbus',
+      ['call', '--session', '--dest', dest, '--object-path', OBJ_PATH, '--method', method, ...args],
+      { timeout: TIMEOUT_MS, maxBuffer: 1024 * 512 },
+      (err, stdout, stderr) => {
+        if (err) return reject(new Error(String(stderr || err.message).replace(/\s+/g, ' ').slice(0, 160)));
+        resolve(String(stdout).trim());
+      }
+    );
+  });
+}
+
+function dbus(dest, method, ...args) {
+  return gdbus(dest, method, ...args);
+}
+
+function listPlayers() {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'gdbus',
+      ['call', '--session', '--dest', 'org.freedesktop.DBus', '--object-path', '/org/freedesktop/DBus', '--method', 'org.freedesktop.DBus.ListNames'],
+      { timeout: TIMEOUT_MS, maxBuffer: 1024 * 512 },
+      (err, stdout, stderr) => {
+        if (err) return reject(new Error(String(stderr || err.message).slice(0, 160)));
+        const names = String(stdout);
+        const matches = names.match(/org\.mpris\.MediaPlayer2\.[A-Za-z0-9_.\-]+/g) ?? [];
+        resolve([...new Set(matches)]);
+      }
+    );
+  });
+}
+
+async function findPlayer() {
+  let players = [];
+  try {
+    players = await listPlayers();
+  } catch {
+    return null;
+  }
+  if (players.length === 0) return null;
+  const prefer = players.find((p) => /spotify|firefox|chromium|chrome|vlc|mpv/i.test(p));
+  return prefer ?? players[0];
+}
+
+function cleanText(s) {
+  return String(s ?? '').replace(/\\'/g, "'").replace(/\s+/g, ' ').trim();
+}
+
+function firstQuotedString(out) {
+  const m = out.match(/'([^']*)'/);
+  return m ? cleanText(m[1]) : null;
+}
+
+function firstQuotedStringArray(out, key) {
+  // ex.: 'xesam:artist': <['GUU', 'outro']>
+  const re = new RegExp(`'${key}':\\s*<\\[([^\\]]*)\\]>`);
+  const m = out.match(re);
+  if (!m) return null;
+  const inner = m[1];
+  const items = [...inner.matchAll(/'([^']*)'/g)].map((x) => cleanText(x[1]));
+  return items.length ? items.join(', ') : null;
+}
+
+function singleQuotedString(out, key) {
+  const re = new RegExp(`'${key}':\\s*<'([^']*)'>`);
+  const m = out.match(re);
+  return m ? cleanText(m[1]) : null;
+}
+
+async function playbackStatus(player) {
+  try {
+    const out = await dbus(player, 'org.freedesktop.DBus.Properties.Get', MPRIS_IFACE, 'PlaybackStatus');
+    return firstQuotedString(out) ?? 'Stopped';
+  } catch {
+    return null;
+  }
+}
+
+async function getMetadata(player) {
+  try {
+    const out = await dbus(player, 'org.freedesktop.DBus.Properties.Get', MPRIS_IFACE, 'Metadata');
+    return {
+      title: singleQuotedString(out, 'xesam:title'),
+      artist: firstQuotedStringArray(out, 'xesam:artist'),
+      album: singleQuotedString(out, 'xesam:album'),
+    };
+  } catch {
+    return { title: null, artist: null, album: null };
+  }
+}
+
+function shortLabel(player) {
+  const m = player.match(/^org\.mpris\.MediaPlayer2\.([A-Za-z0-9_]+)/);
+  const base = m ? m[1] : 'player';
+  return base.charAt(0).toUpperCase() + base.slice(1);
+}
+
+function truncate(s, n) {
+  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
+}
+
+async function toggle() {
+  const p = await findPlayer();
+  if (!p) return 'Nenhum player encontrado agora (abra o Spotify ou um vídeo).';
+  try {
+    await dbus(p, `${MPRIS_IFACE}.PlayPause`);
+    const st = await playbackStatus(p);
+    return st === 'Playing' ? 'Tocando.' : 'Pausado.';
+  } catch (err) {
+    return `Não consegui alternar agora (${err.message}).`;
+  }
+}
+
+async function next() {
+  const p = await findPlayer();
+  if (!p) return 'Nenhum player encontrado agora.';
+  try {
+    await dbus(p, `${MPRIS_IFACE}.Next`);
+    return 'Próxima.';
+  } catch {
+    return 'Não consegui pular para a próxima.';
+  }
+}
+
+async function previous() {
+  const p = await findPlayer();
+  if (!p) return 'Nenhum player encontrado agora.';
+  try {
+    await dbus(p, `${MPRIS_IFACE}.Previous`);
+    return 'Anterior.';
+  } catch {
+    return 'Não consegui voltar para a anterior.';
+  }
+}
+
+async function status() {
+  const p = await findPlayer();
+  if (!p) return 'Nenhum player encontrado agora.';
+  const [st, meta] = await Promise.all([playbackStatus(p), getMetadata(p)]);
+  const label = shortLabel(p);
+  if (!meta.title) {
+    return st === 'Playing'
+      ? `Tem algo tocando no ${label}, mas não consegui ler o que é.`
+      : 'Pausado ou parado no momento.';
+  }
+  const verb = st === 'Playing' ? 'Tocando agora' : st === 'Paused' ? 'Pausado' : 'Parado';
+  const artist = meta.artist ? `${meta.artist} — ` : '';
+  return `${verb}: ${artist}${truncate(meta.title, 90)}.`;
+}
+
+module.exports = { toggle, next, previous, status };

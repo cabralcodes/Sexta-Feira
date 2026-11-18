@@ -15,5 +15,11 @@ contextBridge.exposeInMainWorld('sextaFeira', {
     chunk: (bytes) => ipcRenderer.invoke('stt:chunk', bytes),
     stop: () => ipcRenderer.invoke('stt:stop'),
   },
+  music: {
+    toggle: () => ipcRenderer.invoke('music:toggle'),
+    next: () => ipcRenderer.invoke('music:next'),
+    previous: () => ipcRenderer.invoke('music:previous'),
+    status: () => ipcRenderer.invoke('music:status'),
+  },
   platform: process.platform,
 });
