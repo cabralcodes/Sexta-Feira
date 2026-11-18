@@ -29,6 +29,7 @@ function status() {
     available: key.length > 0,
     engine: 'fish',
     model: process.env.FISH_TTS_MODEL || DEFAULT_MODEL,
+    voice: (process.env.FISH_TTS_VOICE ?? '').trim() || null,
     dir: 'cloud',
   };
 }
@@ -42,6 +43,9 @@ async function say(text) {
   if (!clean) throw new Error('texto vazio');
 
   const model = process.env.FISH_TTS_MODEL || DEFAULT_MODEL;
+  const voice = (process.env.FISH_TTS_VOICE ?? '').trim();
+  const body = { text: clean, format: 'mp3' };
+  if (voice) body.reference_id = voice; // voz da biblioteca Fish Audio ou clonada
   const res = await fetch(ENDPOINT, {
     method: 'POST',
     headers: {
@@ -49,7 +53,7 @@ async function say(text) {
       'Content-Type': 'application/json',
       model, // a API seleciona o modelo por header
     },
-    body: JSON.stringify({ text: clean, format: 'mp3' }),
+    body: JSON.stringify(body),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
 
