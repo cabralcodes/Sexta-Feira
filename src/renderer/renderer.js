@@ -282,17 +282,17 @@ async function speak(text) {
     return;
   }
 
-  // 2) Fallback: Piper offline (sem vozes no sistema)
+  // 2) Voz via dispatcher: Fish (se FISH_API_KEY) → Piper (offline) — sem vozes no sistema
   if (!api.voice) {
     setStateLine('SEXTA-FEIRA online. Aguardando comando.');
     return;
   }
   try {
     const status = await api.voice.status();
-    if (!status?.piper) {
+    if (!status?.available) {
       if (!piperHintShown) {
         piperHintShown = true;
-        addMessage('system', 'Sem voz no sistema: rode packaging/install-piper.sh uma vez para ativar a fala offline (pt_BR).');
+        addMessage('system', 'Sem voz disponível: defina FISH_API_KEY no .env (Fish Audio) ou rode packaging/install-piper.sh (offline).');
       }
       setStateLine('SEXTA-FEIRA online. Aguardando comando.');
       return;
