@@ -365,7 +365,16 @@ async function startListening() {
   }
 
   try {
-    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    // Constraints de voz estilo conferência: cancela eco, suprime ruído de
+    // fundo e normaliza o ganho — importante em microfones analógicos muito sensíveis
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: 1,
+      },
+    });
   } catch {
     addMessage('system', 'Sem permissão para o microfone. Autorize nas configurações.');
     try { await api.stt.stop(); } catch { /* recognizer órfão é inofensivo */ }
