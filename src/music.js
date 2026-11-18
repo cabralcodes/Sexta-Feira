@@ -5,6 +5,7 @@
 // (YouTube/YouTube Music), VLC, MPV… usa gdbus (ausente só em sistemas sem glib2).
 
 const { execFile } = require('child_process');
+const { ensureSpotifyOnFocusedScreen } = require('./spotify');
 
 const MPRIS_IFACE = 'org.mpris.MediaPlayer2.Player';
 const OBJ_PATH = '/org/mpris/MediaPlayer2';
@@ -113,16 +114,46 @@ function truncate(s, n) {
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
 
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
 async function toggle() {
   const p = await findPlayer();
-  if (!p) return 'Nenhum player encontrado agora (abra o Spotify ou um vídeo).';
-  try {
-    await dbus(p, `${MPRIS_IFACE}.PlayPause`);
-    const st = await playbackStatus(p);
-    return st === 'Playing' ? 'Tocando.' : 'Pausado.';
-  } catch (err) {
-    return `Não consegui alternar agora (${err.message}).`;
+  if (p) {
+    try {
+      await dbus(p, `${MPRIS_IFACE}.PlayPause`);
+      const st = await playbackStatus(p);
+      return st === 'Playing' ? 'Tocando.' : 'Pausado.';
+    } catch (err) {
+      return `Não consegui alternar agora (${err.message}).`;
+    }
   }
+
+  // Nenhum player rodando → abre o Spotify na tela que está em foco
+  const ok = await ensureSpotifyOnFocusedScreen();
+  if (!ok) return 'Nenhum player aberto. Não consegui abrir o Spotify (ou ele não está instalado).';
+
+  // Aguarda o MPRIS do Spotify registrar e dá play
+  const deadline = Date.now() + 9000;
+  let spotifyPlayer = null;
+  while (Date.now() < deadline) {
+    try {
+      const players = await listPlayers();
+      spotifyPlayer = players.find((x) => /spotify/i.test(x)) ?? null;
+      if (spotifyPlayer) break;
+    } catch { /* tenta de novo */ }
+    await sleep(300);
+  }
+  if (spotifyPlayer) {
+    try {
+      await dbus(spotifyPlayer, `${MPRIS_IFACE}.Play`);
+      return 'Spotify aberto na tela em foco.';
+    } catch {
+      return 'Spotify aberto na tela em foco.';
+    }
+  }
+  return 'Spotify aberto na tela em foco.';
 }
 
 async function next() {
