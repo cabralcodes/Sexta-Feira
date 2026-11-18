@@ -345,6 +345,23 @@ body {
   50%      { height: 14px; opacity: 1; }
 }
 
+.level-bar {
+  display: block;
+  width: 130px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 154, 31, 0.14);
+  overflow: hidden;
+}
+
+.level-bar-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--amber-deep), var(--amber), var(--amber-hot));
+  transition: width 80ms linear;
+}
+
 /* ========== Rodapé: status ========== */
 .state-line {
   position: absolute;

@@ -23,6 +23,7 @@ const iconSpeakerOff = document.getElementById('icon-speaker-off');
 const btnClose = document.getElementById('btn-close');
 const listeningIndicator = document.getElementById('listening-indicator');
 const listeningText = document.getElementById('listening-text');
+const levelBarFill = document.getElementById('level-bar-fill');
 const stateLine = document.getElementById('state-line');
 const responseArea = document.getElementById('response-area');
 const btnCommand = document.getElementById('btn-command');
@@ -333,6 +334,7 @@ async function startListening() {
     addMessage('system', 'Escuta não conectada nesta sessão.');
     return;
   }
+  if (levelBarFill) levelBarFill.style.width = '0%';
 
   const status = await api.stt.status().catch(() => null);
   if (!status?.available) {
@@ -372,8 +374,13 @@ async function startListening() {
     const pcm = floatTo16BitPCM(input32);
     api.stt.chunk(pcm); // fire-and-forget
 
+    const level = vadLib ? vadLib.rmsOf(input32) : 0;
+    if (levelBarFill) {
+      levelBarFill.style.width = `${Math.min(100, Math.round(level * 3200))}%`;
+    }
+
     if (vad && !vadFired) {
-      const state = vad.frame(vadLib.rmsOf(input32), performance.now());
+      const state = vad.frame(level, performance.now());
       if (state === 'endpoint' || state === 'timeout' || state === 'max') {
         vadFired = true;
         if (state === 'endpoint' && listeningText) {
