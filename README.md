@@ -108,7 +108,7 @@ O app **recarrega sozinho** quando um arquivo do `src/` muda (janela recarrega p
 - [x] Voz push-to-talk offline (faster-whisper large-v3-turbo pt-BR) + fala offline (Piper pt_BR) — auto-endpoint por VAD
 - [x] Música via `playerctl`/MPRIS (tocar/pausar/próximo/voltar/status; botão no topo, sem Premium)
 - [ ] Agenda do dia (Google Calendar, `calendar.readonly`)
-- [ ] Wake word (por último — opcional)
+- [x] Wake word ("hey jarvis", offline, openwakeword) — escuta contínua; diga "hey jarvis" e fale o comando; desliga com `SEXTA_FEIRA_WAKE=0`
 
 ## Estrutura
 

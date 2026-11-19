@@ -12,6 +12,7 @@ const { reply } = require('./brain');
 const piper = require('./piper');
 const stt = require('./stt');
 const music = require('./music');
+const wake = require('./wake');
 
 // Suporta uma única janela: resetando o app enquanto há uma aberta não criamos
 // um processo irmão (duplicado) silenciosamente — isso escuta 2x F9/socket.
@@ -47,6 +48,25 @@ const DEV_WATCH = process.env.SEXTA_FEIRA_NO_WATCH !== '1';
 const VOICE_SOCKET_PATH = path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), 'sexta-feira.sock');
 let voiceSocketServer = null;
 let lastVoiceToggleMs = 0;
+let sttListening = false; // espelhado do renderer (setListening) para o wake word saber quando está ouvindo
+let isQuittingApp = false; // quando o app está saindo/saindo de verdade (vs. janela escondida no modo bandeja)
+
+// Números do ruído/VAD — afináveis pelo .env (o renderer busca via IPC na inicialização)
+function envNum(name, fallback) {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) ? n : fallback;
+}
+const NOISE_CONFIG = {
+  highpassHz: envNum('SEXTA_FEIRA_NOISE_HIGHPASS_HZ', 90),
+  compressorThreshold: envNum('SEXTA_FEIRA_NOISE_COMP_THRESHOLD', -24),
+  compressorRatio: envNum('SEXTA_FEIRA_NOISE_COMP_RATIO', 6),
+  vadFloor: envNum('SEXTA_FEIRA_VAD_FLOOR', 0.0035),
+  vadNoiseFactor: envNum('SEXTA_FEIRA_VAD_NOISE_FACTOR', 1.9),
+  vadFloorFactor: envNum('SEXTA_FEIRA_VAD_FLOOR_FACTOR', 1.4),
+  vadHangMs: envNum('SEXTA_FEIRA_VAD_HANG_MS', 1000),
+  vadMinSpeechMs: envNum('SEXTA_FEIRA_VAD_MIN_SPEECH', 300),
+  noSpeechTimeoutMs: envNum('SEXTA_FEIRA_VAD_NOSPEECH_MS', 3000),
+};
 
 function broadcastVoiceToggle() {
   const now = Date.now();
@@ -54,6 +74,13 @@ function broadcastVoiceToggle() {
   lastVoiceToggleMs = now;
   for (const w of BrowserWindow.getAllWindows()) {
     if (!w.isDestroyed()) w.webContents.send('voice:toggle');
+  }
+}
+
+function broadcastWakeStart() {
+  // Wake é ABERTURA da escuta — nunca alternância: ignorada se a escuta já estiver ativa
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) w.webContents.send('voice:wake');
   }
 }
 
@@ -293,6 +320,15 @@ function createWindow() {
 
   if (!FULLSCREEN) win.setAlwaysOnTop(true, 'screen-saver');
 
+  // Modo bandeja (SEXTA_FEIRA_TRAY=1): o X só esconde a janela — o app continua
+  // ouvindo o wake word em segundo plano; o wake word reabre o pill na hora.
+  win.on('close', (e) => {
+    if (process.env.SEXTA_FEIRA_TRAY === '1' && !isQuittingApp) {
+      e.preventDefault();
+      win.hide();
+    }
+  });
+
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   // Garante foco real de teclado para Esc funcionar (integrado, X11 irá respeitar)
   win.webContents.on('did-finish-load', () => {
@@ -322,13 +358,27 @@ function createWindow() {
   });
 
   // Núcleo: texto → resposta (fast-path local ou LLM com function calling)
-  ipcMain.handle('brain:send', async (_event, text) => {
+  ipcMain.handle('brain:send', async (_event, text, meta) => {
+    // meta: { confidence?: number } — confiança mínima dos segmentos do whisper (ou undefined)
     const input = typeof text === 'string' ? text.slice(0, 1000) : '';
+    if (meta && typeof meta === 'object' && typeof meta.confidence === 'number') {
+      return reply({ text: input, confidence: meta.confidence });
+    }
     return reply(input);
   });
 
+  // Configuração de ruído/VAD — sobrescrevível pelo .env (defaults = afinados de fábrica)
+  ipcMain.handle('noise:config', () => NOISE_CONFIG);
+
   // Voz (fallback Piper): status + sintetizar fala em arquivo WAV
   ipcMain.handle('voice:status', () => piper.status());
+  ipcMain.handle('stt:state', (_event, listening) => {
+    // O renderer avisa quando a escuta liga/desliga — espelha o estado p/ o wake word
+    sttListening = Boolean(listening);
+    if (sttListening) wake.pause();
+    else wake.resume();
+    return true;
+  });
   ipcMain.handle('voice:say', async (_event, text) => {
     const input = typeof text === 'string' ? text.slice(0, 600) : '';
     return piper.say(input);
@@ -348,7 +398,7 @@ function createWindow() {
 }
 
 
-app.on('before-quit', (e) => console.log('[exit] before-quit e.sender=', typeof e?.sender, 'value=', e?.value, 'type=', e?.type, 'new Error().stack=', new Error().stack));
+app.on('before-quit', (e) => { isQuittingApp = true; wake.stop(); console.log('[exit] before-quit e.sender=', typeof e?.sender, 'value=', e?.value, 'type=', e?.type); });
 
 app.whenReady().then(() => {
   // Permite apenas a permissão de microfone ('media'); tudo o mais é negado
@@ -358,6 +408,21 @@ app.whenReady().then(() => {
 
   createWindow();
   startVoiceSocket();
+
+  // Wake word ("hey jarvis"): ouvinte em segundo plano; ao detectar, ABRE a escuta
+  // (é ABERTURA, nunca alternância — um segundo "hey jarvis" durante o comando é ignorado,
+  //  e o F9 manual continua sendo o único toggle). Pausa durante a escuta/fala.
+  wake.start(() => {
+    if (sttListening) return;
+    wake.pause();
+    // se o app estiver escondido (modo bandeja), traz o pill de volta
+    for (const w of BrowserWindow.getAllWindows()) {
+      if (w.isDestroyed()) continue;
+      if (!w.isVisible()) w.show();
+      try { w.setAlwaysOnTop(true, 'screen-saver'); } catch { /* ok */ }
+    }
+    broadcastWakeStart();
+  });
 
   // Atalho GLOBAL para ativar/parar a escuta (padrão: F9; troque com SEXTA_FEIRA_HOTKEY)
   const hotkey = (process.env.SEXTA_FEIRA_HOTKEY || 'F9').trim();

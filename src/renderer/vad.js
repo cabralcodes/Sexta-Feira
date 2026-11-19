@@ -46,7 +46,14 @@
       if (calBuf.length < calFrames) {
         calBuf.push(rms);
         if (calBuf.length === calFrames) {
-          noiseFloor = Math.max(floor, percentile50(calBuf));
+          // Piso = mediana da METADE MAIS BAIXA da calibração:
+          // - sala barulhenta/constante (fan/AC): metade baixa ≈ nível do ruído → limiar acima dele ✓
+          // - escuta aberta no meio da SUA fala (wake word): a metade baixa pega as pausas/respirações →
+          //   a voz continua detectável ✓
+          // (calibração 100% fala contínua não tem como ser salva por heurística — caso aceito e documentado)
+          const sorted = [...calBuf].sort((a, b) => a - b);
+          const lowerHalf = sorted.slice(0, Math.ceil(sorted.length / 2));
+          noiseFloor = Math.max(floor, percentile50(lowerHalf));
         }
         state = 'idle';
         return state;

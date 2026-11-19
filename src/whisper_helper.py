@@ -53,8 +53,13 @@ def main():
                         "volume, clima, previsão, jarvis."
                     ),
                 )
-                text = " ".join(seg.text for seg in segments).strip()
-                send({"type": "text", "text": text})
+                seg_list = list(segments)
+                text = " ".join(seg.text for seg in seg_list).strip()
+                # confiança mínima entre segmentos (avg_logprob do whisper; menor = pior;
+                # um trecho alucinado/embaralhado derruba o mínimo e dispara a revisão por IA)
+                confidence = min((seg.avg_logprob for seg in seg_list), default=None)
+                send({"type": "text", "text": text,
+                      "confidence": round(confidence, 3) if confidence is not None else None})
             except Exception as exc:  # noqa: BLE001 — reporta e continua vivo
                 send({"type": "error", "error": str(exc)})
 

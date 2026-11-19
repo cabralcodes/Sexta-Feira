@@ -10,12 +10,33 @@ const api = window.jarvis ?? {
   toggleAlwaysOnTop: () => {},
   sendMessage: null,
   onVoiceToggle: null,
+  onVoiceWake: null,
   voice: null,
   stt: null,
   music: null,
   panel: { expand: () => {}, collapse: () => {} },
   platform: 'unknown',
+  noise: null,
 };
+
+/* Configuração de ruído/VAD (defaults afinados; o principal entrega as sobrescritas do .env) */
+const DEFAULT_NOISE = {
+  highpassHz: 90,
+  compressorThreshold: -24,
+  compressorRatio: 6,
+  vadFloor: 0.0035,
+  vadNoiseFactor: 1.9,
+  vadFloorFactor: 1.4,
+  vadHangMs: 1000,
+  vadMinSpeechMs: 300,
+  noSpeechTimeoutMs: 3000,
+};
+let noiseCfg = { ...DEFAULT_NOISE };
+if (api.noise?.config) {
+  api.noise.config().then((cfg) => {
+    if (cfg && typeof cfg === 'object') noiseCfg = { ...DEFAULT_NOISE, ...cfg };
+  }).catch(() => { /* mantém defaults */ });
+}
 
 const conversation = document.getElementById('conversation');
 const input = document.getElementById('input-message');
@@ -63,8 +84,10 @@ function setStateLine(text) {
 }
 
 // Função pública para plugar a IA (hoje usa o cérebro via IPC; depois pode virar qualquer API)
-async function sendToAI(text) {
-  if (api.sendMessage) return api.sendMessage(text);
+let lastTranscriptConfidence = undefined;
+
+async function sendToAI(text, confidence) {
+  if (api.sendMessage) return api.sendMessage(text, { confidence });
   return { reply: '(sem backend de IA conectado)', via: 'error' };
 }
 window.sendToAI = sendToAI;
@@ -272,9 +295,14 @@ async function sendText(text) {
   const thinking = addThinkingBubble();
   if (window.JarvisEyePulse) window.JarvisEyePulse();
   try {
-    const result = await sendToAI(text);
+    const confidence = lastTranscriptConfidence;
+    lastTranscriptConfidence = undefined;
+    const result = await sendToAI(text, confidence);
     thinking.remove();
     const replyText = result?.reply ?? '(sem resposta)';
+    if (result?.corrected) {
+      addMessage('system', `Frase confusa — entendi: «${result.corrected}»`);
+    }
     addMessage('assistant', replyText, result?.via);
     const action = result?.action;
     if (action === 'tts:pause') {
@@ -282,8 +310,12 @@ async function sendText(text) {
       const didPause = pauseSpeech();
       setStateLine(didPause ? 'Fala pausada — Espaço ou o botão retomam.' : 'Nada em reprodução no momento.');
     } else if (action === 'tts:resume') {
-      const didResume = resumeSpeech();
+      const didResume = await resumeSpeech();
       setStateLine(didResume ? 'Retomando a fala…' : 'Nada pausado no momento.');
+    } else if (action === 'tts:stop') {
+      // "para de falar" / "cale a boca" / "silêncio" — mata a fala na hora, sem resposta falada
+      stopSpeaking();
+      setStateLine('Fala interrompida.');
     } else {
       speak(replyText);
     }
@@ -334,6 +366,7 @@ let micStream = null;
 let audioCtx = null;
 let micSource = null;
 let micProcessor = null;
+let vadTap = null;
 
 const STT_SAMPLE_RATE = 16000;
 
@@ -370,6 +403,8 @@ function setListening(active) {
   listeningIndicator.hidden = !active;
   setStateLine(active ? 'ouvindo…' : 'JARVIS online. Aguardando comando.');
   if (active && window.JarvisEyePulse) window.JarvisEyePulse();
+  // Avisa o processo principal (o wake word pausa/retoma com a escuta)
+  if (api.stt?.setState) api.stt.setState(active).catch(() => {});
 }
 
 let piperHintShown = false;
@@ -509,32 +544,57 @@ function pauseSpeech() {
   writeSpeechAmp(0);
   currentSpeechPaused = true;
   btnMic.classList.remove('is-speaking');
+  setStateLine('Fala pausada — Espaço ou o botão retomam.');
   updatePauseButton();
   return true;
 }
 
-function resumeSpeech() {
+async function resumeSpeech() {
   if (!currentSpeechPaused) return false;
   let resumed = false;
   if (window.speechSynthesis && speechSynthesis.paused) {
     try {
       speechSynthesis.resume();
       resumed = true;
+      // O Chromium às vezes "retoma" em silêncio (bug conhecido): se o motor não
+      // voltar a falar de verdade, resetamos a UI em vez de ficar preso em "pausado".
+      setTimeout(() => {
+        if (!currentSpeechPaused) return;
+        const engineAlive = speechSynthesis.speaking || speechSynthesis.pending || speechSynthesis.paused;
+        if (!engineAlive) {
+          currentSpeechPaused = false;
+          stopSpeechAmplitude();
+          btnMic.classList.remove('is-speaking');
+          setStateLine('JARVIS online. Aguardando comando.');
+          updatePauseButton();
+        }
+      }, 750);
     } catch { /* motor indisponível */ }
   }
   if (currentAudio && currentAudio.paused) {
-    currentAudio.play().catch(() => { /* autoplay vetado — o usuário clica de novo */ });
-    resumed = true;
+    try {
+      await currentAudio.play(); // resolve na primeira frame de áudio — a retomada é imediata
+      resumed = true;
+    } catch (err) {
+      console.error('Não consegui retomar o áudio:', err);
+      resumed = false;
+    }
+  }
+  if (!resumed) {
+    setStateLine('Não consegui retomar — aperte o microfone ou fale de novo.');
+    updatePauseButton();
+    return false;
   }
   currentSpeechPaused = false;
   if (pulseMode === 'analyser' && pulseAnalyser) runAnalyserLoop();
   else if (pulseMode === 'synthetic') startSyntheticPulse();
   btnMic.classList.add('is-speaking');
+  setStateLine('falando…');
   updatePauseButton();
-  return resumed;
+  return true;
 }
 
-function toggleSpeechPause() {
+async function toggleSpeechPause() {
   if (currentSpeechPaused) return resumeSpeech();
   return pauseSpeech();
 }
@@ -683,12 +743,42 @@ async function startListening() {
 
   audioCtx = new AudioContext({ sampleRate: STT_SAMPLE_RATE });
   micSource = audioCtx.createMediaStreamSource(micStream);
+  // Cadeia anti-ruído SEM perder volume da voz:
+  // 1) highpass ~90 Hz — remove ronco/hum de rede elétrica e ventilador sem tocar no corpo da voz
+  const highpass = audioCtx.createBiquadFilter();
+  highpass.type = 'highpass';
+  highpass.frequency.value = noiseCfg.highpassHz;
+  highpass.Q.value = 0.707;
+  // 2) compressor — suaviza picos e realça vozes mais baixas (AGC do Chromium já faz parte,
+  //    mas o compressor mantém o nível estável o suficiente para o VAD e para o Whisper)
+  const compressor = audioCtx.createDynamicsCompressor();
+  compressor.threshold.value = noiseCfg.compressorThreshold;
+  compressor.knee.value = 18;
+  compressor.ratio.value = noiseCfg.compressorRatio;
+  compressor.attack.value = 0.004;
+  compressor.release.value = 0.18;
+  micSource.connect(highpass);
+  highpass.connect(compressor);
   micProcessor = audioCtx.createScriptProcessor(4096, 1, 1);
-  micSource.connect(micProcessor);
+  compressor.connect(micProcessor); // STT: sinal nivelado — bom p/ o whisper
   micProcessor.connect(audioCtx.destination); // saída é silêncio (não escrevemos no buffer de saída)
+  // Tap PRÉ-compressor só para o VAD/barra de nível:
+  // o compressor nivela fan e voz ao mesmo volume — o VAD ficaria cego.
+  vadTap = audioCtx.createScriptProcessor(4096, 1, 1);
+  highpass.connect(vadTap);
+  vadTap.connect(audioCtx.destination);
 
   // VAD novo a cada sessão de escuta
-  vad = vadLib ? vadLib.createVAD({ frameMs: 256, hangMs: 1300 }) : null;
+  // Endpoint ~1s de silêncio (pedido do usuário: capturar a pausa rápido e mandar de volta)
+  vad = vadLib ? vadLib.createVAD({
+    frameMs: 256,
+    hangMs: noiseCfg.vadHangMs,
+    minSpeechMs: noiseCfg.vadMinSpeechMs,
+    noSpeechTimeoutMs: noiseCfg.noSpeechTimeoutMs,
+    floor: noiseCfg.vadFloor,
+    noiseMinFactor: noiseCfg.vadNoiseFactor,
+    floorMinFactor: noiseCfg.vadFloorFactor,
+  }) : null;
   vadFired = false;
   if (listeningText) listeningText.textContent = 'ouvindo… (F9 para parar)';
 
@@ -697,6 +787,11 @@ async function startListening() {
     const input32 = event.inputBuffer.getChannelData(0);
     const pcm = floatTo16BitPCM(input32);
     api.stt.chunk(pcm); // fire-and-forget
+  };
+
+  vadTap.onaudioprocess = (event) => {
+    if (!isListening) return;
+    const input32 = event.inputBuffer.getChannelData(0);
 
     const level = vadLib ? vadLib.rmsOf(input32) : 0;
     if (levelBarFill) {
@@ -723,8 +818,10 @@ async function stopListening() {
   setStateLine('Processando…');
 
   try { micProcessor?.disconnect(); } catch { /* já desconectado */ }
+  try { vadTap?.disconnect(); } catch { /* já desconectado */ }
   try { micSource?.disconnect(); } catch { /* já desconectado */ }
   micProcessor = null;
+  vadTap = null;
   micSource = null;
   micStream?.getTracks().forEach((track) => track.stop());
   micStream = null;
@@ -737,7 +834,9 @@ async function stopListening() {
   try {
     const result = await api.stt.stop();
     text = String(result?.text ?? '').trim();
+    lastTranscriptConfidence = typeof result?.confidence === 'number' ? result.confidence : undefined;
   } catch (err) {
+    lastTranscriptConfidence = undefined;
     addMessage('system', `Falha ao finalizar a escuta: ${err?.message ?? err}`);
   }
 
@@ -758,9 +857,18 @@ btnMic.addEventListener('click', toggleListening);
 if (btnCollapse) btnCollapse.addEventListener('click', collapsePanel);
 if (btnClose) btnClose.addEventListener('click', () => api.close());
 
-// Atalho global (F9 por padrão, SEXTA_FEIRA_HOTKEY no .env): mesma ação do botão
+// Atalho global (F9 por padrão, SEXTA_FEIRA_HOTKEY no .env): mesma ação do botão — ALTERNA
 if (api.onVoiceToggle) {
   api.onVoiceToggle(() => toggleListening());
+}
+
+// Wake word ("hey jarvis"): SÓ abre a escuta — nunca fecha; ignorado se já estiver ouvindo
+if (api.onVoiceWake) {
+  api.onVoiceWake(() => {
+    if (isListening) return;
+    stopSpeaking(); // interrompe a fala do Jarvis — sua voz fura a fila
+    startListening();
+  });
 }
 
 /* ---------- Estado inicial ---------- */

@@ -97,16 +97,28 @@ describe('matchSpeechIntent — pausar/retomar a fala (TTS)', () => {
     'pausa a fala',
     'pausar a fala',
     'pause a fala',
-    'silencia a fala',
-    'silêncio',
-    'silencio',
-    'cala a fala',
-    'para de falar',
-    'pare de falar',
-    'cala a voz',
+    'pausa a voz',
+    'pausar a voz',
   ];
   for (const frase of pausar) {
     it(`"${frase}" → pause`, () => expect(matchSpeechIntent(frase)).toBe('pause'));
+  }
+
+  const parar = [
+    'para de falar',
+    'pare de falar',
+    'parar de falar',
+    'cale a boca',
+    'cale-se',
+    'silêncio',
+    'silencio',
+    'cala a boca',
+    'pare a fala',
+    'para a fala',
+    'chega de falar',
+  ];
+  for (const frase of parar) {
+    it(`"${frase}" → stop`, () => expect(matchSpeechIntent(frase)).toBe('stop'));
   }
 
   const retomar = [
@@ -126,7 +138,7 @@ describe('matchSpeechIntent — pausar/retomar a fala (TTS)', () => {
     expect(matchSpeechIntent('pausa a música')).toBeNull();
     expect(matchSpeechIntent('pausa o spotify')).toBeNull();
     expect(matchSpeechIntent('toca something')).toBeNull();
-    expect(matchSpeechIntent('cala a boca')).toBeNull(); // sem "fala|voz" → IA decide
+    expect(matchSpeechIntent('cala a boca')).toBe('stop'); // agora é comando de parar a fala, por pedido do usuário
     expect(matchSpeechIntent('que horas são')).toBeNull();
   });
 });

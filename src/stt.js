@@ -100,10 +100,11 @@ async function stop() {
 
   fs.writeFileSync(TMP_WAV, wavBuffer(pcm));
   try {
-    const text = engine === 'groq'
-      ? await transcribeGroq(TMP_WAV)
-      : await transcribeWhisper(TMP_WAV);
-    return { text };
+    if (engine === 'groq') {
+      const text = await transcribeGroq(TMP_WAV);
+      return { text, confidence: null };
+    }
+    return transcribeWhisper(TMP_WAV); // resolve { text, confidence }
   } finally {
     try { fs.unlinkSync(TMP_WAV); } catch { /* ok */ }
     scheduleWhisperIdleKill();
@@ -131,7 +132,10 @@ function handleWhisperLine(line) {
     const p = pendingText;
     pendingText = null;
     clearTimeout(p.timer);
-    p.resolve(String(msg.text ?? ''));
+    p.resolve({
+      text: String(msg.text ?? '').trim(),
+      confidence: typeof msg.confidence === 'number' ? msg.confidence : null,
+    });
   } else if (msg?.type === 'error') {
     const p = pendingText;
     pendingText = null;
