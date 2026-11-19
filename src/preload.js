@@ -4,9 +4,12 @@ contextBridge.exposeInMainWorld('jarvis', {
   minimize: () => ipcRenderer.send('window:minimize'),
   close: () => ipcRenderer.send('window:close'),
   toggleAlwaysOnTop: (value) => ipcRenderer.send('window:toggle-always-on-top', value),
-  sendMessage: (text) => ipcRenderer.invoke('brain:send', text),
+  sendMessage: (text, meta) => ipcRenderer.invoke('brain:send', text, meta),
   onVoiceToggle: (callback) => {
     ipcRenderer.on('voice:toggle', () => callback());
+  },
+  onVoiceWake: (callback) => {
+    ipcRenderer.on('voice:wake', () => callback());
   },
   voice: {
     status: () => ipcRenderer.invoke('voice:status'),
@@ -17,6 +20,7 @@ contextBridge.exposeInMainWorld('jarvis', {
     start: () => ipcRenderer.invoke('stt:start'),
     chunk: (bytes) => ipcRenderer.invoke('stt:chunk', bytes),
     stop: () => ipcRenderer.invoke('stt:stop'),
+    setState: (listening) => ipcRenderer.invoke('stt:state', Boolean(listening)),
   },
   music: {
     toggle: () => ipcRenderer.invoke('music:toggle'),
@@ -31,4 +35,7 @@ contextBridge.exposeInMainWorld('jarvis', {
     onState: (cb) => ipcRenderer.on('jarvis:panel-state', (_e, state) => cb(state)),
   },
   platform: process.platform,
+  noise: {
+    config: () => ipcRenderer.invoke('noise:config'),
+  },
 });

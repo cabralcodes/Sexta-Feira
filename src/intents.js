@@ -20,10 +20,12 @@ function normalizeIntent(text) {
 
 const MENTIONS_SPOTIFY = /\b(spotify|spot)\b/;
 
-// "pausa a fala" / "silencia a voz" / "para de falar" / "silêncio" → pausa o TTS.
-// "retoma a fala" / "continua a voz" / "despausa a fala" → retoma o TTS.
-const SPEECH_PAUSE = /\b(pausa|pausar|pause|pare|parar|silencia|silencie|cala|calar|chega)\b.{0,40}\b(fala|voz)\b|^(sil[eê]ncio|para de falar|pra de falar|pare de falar|chega de falar)(\b|\s|$)/;
-const SPEECH_RESUME = /\b(retoma|retomar|continua|continuar|resume|resumir|despausa|despausar|volta)\b.{0,40}\b(fala|voz)\b/;
+// "pausa a fala" / "silencia a voz" → pausa (retomável depois).
+// "retoma a fala" / "continua a voz" → retoma.
+// "para de falar" / "cale a boca" / "silêncio" / "cala" → PARa/cala TUDO (mata a fala).
+const SPEECH_PAUSE = /\b(pausa|pausar|pause)\b.{0,40}\b(fala|voz)\b/;
+const SPEECH_RESUME = /\b(retoma|retomar|continua|continuar|resume|resumir|despausa|despausar|volta|voltar)\b.{0,40}\b(fala|voz)\b/;
+const SPEECH_STOP = /\b(para|pare|parar|chega|cala|cale|cale-se|silencia|silencie|sil[eê]ncio)\b.{0,40}\b(fala|voz|falar|boca)\b|^(sil[eê]ncio|chega de falar|para de falar|pare de falar|cala a boca|cale a boca|cale-se|cala|para)$/;
 
 // "fecha/encerrar/desliga/mata/finaliza/acaba" + spotify → fechar o app.
 const CLOSE_VERB = /\b(fecha|feche|fechar|encerr|deslig|mata|matar|mate|finaliza|finalize|finalizar|acabe|acaba|terminar?)\w*/;
@@ -60,11 +62,12 @@ function matchSpotifyIntent(text) {
 
 /**
  * Classifica pedido sobre a fala do Jarvis (TTS), não sobre mídia.
- * Retorna 'pause' | 'resume' | null
+ * Retorna 'pause' | 'resume' | 'stop' | null
  */
 function matchSpeechIntent(text) {
   const t = normalizeIntent(text);
   if (SPEECH_RESUME.test(t)) return 'resume';
+  if (SPEECH_STOP.test(t)) return 'stop';
   if (SPEECH_PAUSE.test(t)) return 'pause';
   return null;
 }

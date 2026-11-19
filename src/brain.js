@@ -9,7 +9,7 @@
 const OpenAI = require('openai');
 const { loadEnv } = require('./env');
 const { getHora, getData, getClima, getPrevisao, calcular } = require('./tools');
-const { cleanMusicQuery, stripPolitenessTail } = require('./filler');
+const { cleanMusicQuery, stripPolitenessTail, looksGarbled } = require('./filler');
 const { searchWeb, formatResults } = require('./web');
 const { getVolume, setPercent, changeDelta, toggleMute, setMute } = require('./volume');
 const { matchSpotifyIntent, matchSpeechIntent } = require('./intents');
@@ -92,6 +92,7 @@ async function fastPath(text) {
   const speechIntent = matchSpeechIntent(t);
   if (speechIntent === 'pause') return { reply: 'Fala pausada.', action: 'tts:pause' };
   if (speechIntent === 'resume') return { reply: 'Retomando a fala.', action: 'tts:resume' };
+  if (speechIntent === 'stop') return { reply: 'Parei, Senhor.', action: 'tts:stop' };
 
   // "toque" sozinho / "toque o que está tocando" / genérico → play local (sem IA).
   // QUALQUER outra coisa com termo → devolve null para a IA DECIDIR de verdade
@@ -517,16 +518,79 @@ async function unloadOllama() {
   });
 }
 
+// Correção de transcrição "confusa" (confiança baixa do whisper / alucinação):
+// um passo extra de IA SÓ NESSE CASO, texto-curto, sem ferramentas — devolve a frase
+// corrigida do pedido (ou a original, se não der para entender).
+async function correctTranscript(raw) {
+  const prompt = [
+    'Você corrige transcrições de comandos de voz em pt-BR do microfone de um assistente de desktop.',
+    'Devolva SOMENTE a frase corrigida — uma linha, sem aspas, sem explicação.',
+    'Mantenha o sentido: é um PEDIDO/COMANDO ("abrir o spotify", "tocar blinding lights", "que horas são").',
+    'Se o pedido for razoavelmente claro, devolva-o igual. Se for impossível entender, devolva exatamente o texto original.',
+  ].join(' ');
+  for (const provider of candidateProviders()) {
+    try {
+      const conf = PROVIDERS[provider];
+      const baseURL = typeof conf.baseURL === 'function' ? conf.baseURL() : conf.baseURL;
+      const apiKey = conf.apiKey();
+      if (!apiKey && provider !== 'ollama') continue;
+      const client = new OpenAI({ baseURL, apiKey, timeout: 12000, maxRetries: 0 });
+      const resp = await client.chat.completions.create({
+        model: conf.model(),
+        messages: [
+          { role: 'system', content: prompt },
+          { role: 'user', content: String(raw) },
+        ],
+        temperature: 0,
+        max_tokens: 500, // gpt-oss é reasoning: precisa de folga, senão vaza vazio
+      });
+      const out = String(resp.choices?.[0]?.message?.content ?? '').trim().replace(/^["'«»]+|["'«»]+$/g, '').trim();
+      if (out && out.length <= 200) return out;
+      return String(raw);
+    } catch {
+      // tenta o próximo provedor
+    }
+  }
+  return String(raw);
+}
+
+function normalizeLoose(s) {
+  return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
 /* ---------- Entrada pública ---------- */
 
-async function reply(text) {
+function normalizeInput(input) {
+  if (typeof input === 'string') return { text: input, confidence: undefined };
+  if (input && typeof input === 'object') {
+    return {
+      text: String(input.text ?? ''),
+      confidence: typeof input.confidence === 'number' ? input.confidence : undefined,
+    };
+  }
+  return { text: '', confidence: undefined };
+}
+
+async function reply(input) {
+  const { text, confidence } = normalizeInput(input);
   const clean = String(text ?? '').trim();
   if (!clean) return { reply: 'Ao seu dispor. Diga alguma coisa, Senhor.', via: 'local' };
 
-  const local = await fastPath(clean);
+  // Frase "confusa"? → correção rápida por IA antes de roteamento/decisão
+  let working = clean;
+  let corrected = null;
+  if (looksGarbled(clean, confidence)) {
+    const fixed = await correctTranscript(clean);
+    if (fixed && normalizeLoose(fixed) !== normalizeLoose(clean)) {
+      working = fixed;
+      corrected = fixed;
+    }
+  }
+
+  const local = await fastPath(working);
   if (local !== null && local !== undefined) {
-    if (typeof local === 'object') return { ...local, via: 'local' }; // { reply, action }
-    return { reply: local, via: 'local' };
+    if (typeof local === 'object') return { ...local, corrected, via: 'local' }; // { reply, action }
+    return { reply: local, corrected, via: 'local' };
   }
 
   const providers = candidateProviders();
@@ -534,12 +598,12 @@ async function reply(text) {
 
   for (const provider of providers) {
     try {
-      const result = await callLlm(clean, provider);
+      const result = await callLlm(working, provider);
       if (provider === 'ollama' && process.env.SEXTA_FEIRA_OLLAMA_UNLOAD === '1') {
         // fire-and-forget: descarrega o modelo após a resposta (economiza ~4 GB entre perguntas)
         unloadOllama().catch(() => {});
       }
-      return result;
+      return { ...result, corrected };
     } catch (err) {
       const msg = String(err?.message ?? err).replace(/\s+/g, ' ').slice(0, 140);
       errors.push(`${provider}: ${msg}`);
@@ -549,11 +613,11 @@ async function reply(text) {
 
   // Última rede para pedidos de música: se nenhuma IA respondeu, cai na
   // resolução determinística local — melhor que silêncio.
-  if (/^(tocar|toque|toca|play)\b/i.test(clean)) {
+  if (/^(tocar|toque|toca|play)\b/i.test(working)) {
     try {
-      const termo = cleanMusicQuery(clean.replace(/^(tocar|toque|toca|play)\s*/i, ''));
+      const termo = cleanMusicQuery(working.replace(/^(tocar|toque|toca|play)\s*/i, ''));
       const msg = await musicaSearchSpotify(termo);
-      return { reply: `Sem IA agora, mas tomei a liberdade: ${msg}`, via: 'local-fallback' };
+      return { reply: `Sem IA agora, mas tomei a liberdade: ${msg}`, via: 'local-fallback', corrected };
     } catch { /* segue para o erro normal */ }
   }
 
@@ -561,6 +625,7 @@ async function reply(text) {
     reply: `Não consegui falar com nenhuma IA agora (${errors.join(' · ')}). `
       + 'Verifique se o Ollama está rodando (localhost:11434) ou configure uma chave no .env.',
     via: 'error',
+    corrected,
   };
 }
 

@@ -121,4 +121,43 @@ function stripPolitenessTail(text) {
   return s;
 }
 
-module.exports = { stripTailQualifiers, stripLeadingFillers, stripLeadingArticle, stripPolitenessTail, cleanMusicQuery };
+// Heurística: a transcrição veio "confusa" (química para passar pela IA de
+// correção) — ou por confiança baixa do whisper, ou por sinais de alucinação.
+// Conservadora: frases normais NÃO disparam (elas não têm repetição 3x, símbolos
+// predominantes nem alucinação conhecida).
+const HALLUCINATION_PATTERNS = [
+  /legendas?\s+(por|em|abertas)/i,
+  /legendado\s+por/i,
+  /amara\.org/i,
+  /inscreva-?se/i,
+  /su\s*bung/i,
+];
+
+function looksGarbled(text, confidence) {
+  // Confiança baixa do whisper (avg_logprob mínimo) é o sinal mais forte
+  if (typeof confidence === 'number' && Number.isFinite(confidence) && confidence < -0.75) return true;
+
+  const t = String(text ?? '').trim();
+  if (!t) return false; // vazio é tratado fora daqui
+
+  // Alucinação conhecida do whisper (créditos de legenda/encerramento)
+  for (const re of HALLUCINATION_PATTERNS) {
+    if (re.test(t)) return true;
+  }
+
+  const words = t.split(/\s+/).filter(Boolean);
+  // Mesmo token 3+ vezes seguidas — loop clássico do whisper no silêncio
+  for (let i = 2; i < words.length; i += 1) {
+    const a = words[i].toLowerCase();
+    if (a === words[i - 1].toLowerCase() && a === words[i - 2].toLowerCase()) return true;
+  }
+
+  // Menos de ~45% de letras (removidos espaços): ruído/símbolos/ponts soltos
+  const nonSpace = t.replace(/\s/g, '');
+  const letters = (t.match(/[A-Za-zÀ-ÖØ-öø-ÿ]/g) ?? []).length;
+  if (nonSpace.length > 0 && letters < nonSpace.length * 0.45) return true;
+
+  return false;
+}
+
+module.exports = { stripTailQualifiers, stripLeadingFillers, stripLeadingArticle, stripPolitenessTail, cleanMusicQuery, looksGarbled };
