@@ -65,7 +65,7 @@ async function say(text) {
   const audio = Buffer.from(await res.arrayBuffer());
   if (audio.length < 512) throw new Error('áudio retornado muito curto ou vazio');
 
-  const file = path.join(os.tmpdir(), `sexta-feira-voice-fish-${process.pid}-${Date.now()}.mp3`);
+  const file = path.join(os.tmpdir(), `jarvis-voice-fish-${process.pid}-${Date.now()}.mp3`);
   fs.writeFileSync(file, audio);
   return { file, engine: 'fish', model };
 }

@@ -1,6 +1,6 @@
 'use strict';
 
-// Ferramentas locais da Sexta-Feira.
+// Ferramentas locais da Jarvis.
 // Este módulo é Node puro (sem Electron) para poder ser testado no terminal:
 //   node -e "console.log(require('./src/tools').calcular('2+2'))"
 
@@ -84,7 +84,7 @@ async function geocodeCity(city) {
   const res = await fetch(
     `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(city)}&format=json&accept-language=pt-BR&limit=1&addressdetails=1`,
     {
-      headers: { 'User-Agent': 'sexta-feira-mvp/0.1.0 (assistente pessoal)' },
+      headers: { 'User-Agent': 'jarvis-assistente/1.0.0 (assistente pessoal)' },
       signal: AbortSignal.timeout(6000),
     }
   );

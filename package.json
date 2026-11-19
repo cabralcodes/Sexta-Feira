@@ -1,11 +1,12 @@
 {
-  "name": "sexta-feira",
+  "name": "jarvis",
   "version": "0.1.0",
-  "description": "Sexta-Feira — assistente pessoal de desktop (MVP inspirado no Kobi)",
+  "description": "Jarvis — assistente pessoal de desktop (MVP inspirado no Kobi)",
   "main": "src/main.js",
   "license": "MIT",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "test": "vitest run"
   },
   "keywords": [
     "assistente",
@@ -15,7 +16,8 @@
   ],
   "author": "Matheus Augusto",
   "devDependencies": {
-    "electron": "^45.3.3"
+    "electron": "^45.3.3",
+    "vitest": "^5.1.1"
   },
   "dependencies": {
     "openai": "^7.57.0"

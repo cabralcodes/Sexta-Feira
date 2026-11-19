@@ -1,6 +1,6 @@
 'use strict';
 
-// Detecção leve de localização padrão da Sexta-Feira.
+// Detecção leve de localização padrão da Jarvis.
 // Este sistema não tem geoclue/GPS — o que existe é o timezone (America/Sao_Paulo),
 // que cobre meia região Sudeste. Por isso a detecção usa geolocalização por IP
 // (serviços gratuitos, sem chave), com cache local de 24h.
@@ -16,7 +16,7 @@ const TIMEOUT_MS = 6000;
 
 async function fetchJson(url) {
   const res = await fetch(url, {
-    headers: { 'User-Agent': 'sexta-feira-mvp/0.1.0 (assistente pessoal)' },
+    headers: { 'User-Agent': 'jarvis-assistente/1.0.0 (assistente pessoal)' },
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);

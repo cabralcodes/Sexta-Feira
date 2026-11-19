@@ -23,7 +23,7 @@ const VENV_PYTHON = path.join(VENV_BASE, 'venv', 'bin', 'python');
 const WHISPER_HELPER = path.join(__dirname, 'whisper_helper.py');
 const WHISPER_MODEL = process.env.SEXTA_FEIRA_WHISPER_MODEL || 'large-v3-turbo';
 const GROQ_STT_MODEL = process.env.SEXTA_FEIRA_GROQ_STT_MODEL || 'whisper-large-v3-turbo';
-const TMP_WAV = path.join(os.tmpdir(), 'sexta-feira-stt.wav');
+const TMP_WAV = path.join(os.tmpdir(), 'jarvis-stt.wav');
 const TIMEOUT_MS = 90000;
 
 function resolveEngine() {
@@ -199,9 +199,11 @@ async function transcribeGroq(wavPath) {
 
   const audio = fs.readFileSync(wavPath);
   const form = new FormData();
-  form.append('file', new Blob([audio], { type: 'audio/wav' }), 'sexta-feira.wav');
+  form.append('file', new Blob([audio], { type: 'audio/wav' }), 'jarvis.wav');
   form.append('model', GROQ_STT_MODEL);
   form.append('language', 'pt');
+  form.append('temperature', '0');
+  form.append('prompt', 'Assistente Jarvis. Comandos em português brasileiro: toque, tocar, pausa, despausar, próxima, anterior, spotify, playlist, volume, clima, previsão, jarvis.');
   form.append('response_format', 'json');
 
   const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {

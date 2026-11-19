@@ -7,105 +7,191 @@
     content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' file:"
   />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sexta-Feira</title>
+  <title> </title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="app" id="app">
-    <!-- Esfera neural (canvas de fundo) -->
-    <canvas id="fx-orb" aria-label="Esfera neural da Sexta-Feira" role="img"></canvas>
+  <div class="app compact" id="app">
+    <!-- Esfera neural (fundo do painel expandido) -->
+    <canvas id="fx-orb" aria-label="Esfera neural de Jarvis" role="img"></canvas>
 
-    <!-- Zona de arraste / controles no topo -->
-    <header class="topbar">
-      <div class="controls-right">
-        <button id="btn-music" class="hctl" title="Tocar/pausar a música" aria-label="Tocar ou pausar a mídia">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M9 18V5l12-2v13"/>
-            <circle cx="6" cy="18" r="3"/>
-            <circle cx="18" cy="16" r="3"/>
-          </svg>
-        </button>
-        <button id="btn-chat" class="hctl" title="Abrir/fechar a conversa" aria-pressed="false">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 6H8l-5 3V11.5A8.4 8.4 0 0 1 4 7.7 8.5 8.5 0 0 1 12 2a8.5 8.5 0 0 1 9 9.5z"/>
-          </svg>
-        </button>
-        <button id="btn-speaker" class="hctl" title="Voz (ligar/desligar)" aria-pressed="true">
-          <svg id="icon-speaker-on" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/>
-            <path d="M15.5 8.5a5 5 0 0 1 0 7" />
-            <path d="M18.4 5.6a9 9 0 0 1 0 12.8" />
-          </svg>
-          <svg id="icon-speaker-off" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" hidden>
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/>
-            <line x1="23" y1="9" x2="17" y2="15" />
-            <line x1="17" y1="9" x2="23" y2="15" />
-          </svg>
-        </button>
-        <button id="btn-close" class="hctl hctl--danger" title="Fechar">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-            <line x1="6" y1="6" x2="18" y2="18" />
-            <line x1="18" y1="6" x2="6" y2="18" />
-          </svg>
-        </button>
+    <!-- ===== MINI (gaveta): só o ícone e a hora na borda direita ===== -->
+<div class="mini-pill" id="miniPill" role="button" aria-label="Abrir o Jarvis (clique)" tabindex="0" title="Jarvis — clique para abrir">
+  <svg class="mini-avatar" viewBox="0 0 36 36" aria-hidden="true">
+    <circle cx="18" cy="18" r="10.5" fill="#ffb35c"/>
+    <circle cx="18" cy="18" r="6.8" fill="#ff8c00"/>
+    <circle cx="18" cy="18" r="3.4" fill="#fff2d6"/>
+  </svg>
+  <span class="mini-time" id="mini-pill-time">--:--</span>
+</div>
+
+    <!-- ===== PAINEL EXPANDIDO ===== -->
+    <aside class="panel" id="panel">
+      <!-- ===== Sidebar / nav ===== -->
+      <div class="sidebar">
+        <div class="side-brand">
+          <div class="brand-avatar">
+            <svg viewBox="0 0 72 72" aria-hidden="true">
+              <circle cx="36" cy="36" r="30" fill="rgba(255,126,19,0.10)" stroke="rgba(255,190,90,0.45)" stroke-width="2"/>
+              <circle cx="36" cy="36" r="13" fill="#ffb35c"/>
+              <circle cx="36" cy="36" r="6.5" fill="#ffeacc"/>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <div class="brand-title">Jarvis</div>
+            <div class="brand-status"><span class="dot" aria-hidden="true"></span><span id="brand-status-text">Pronto</span></div>
+            <div class="brand-lv">Lv 1</div>
+          </div>
+          <button id="btn-speaker" class="hctl" title="Voz (ligar/desligar)" aria-pressed="true" aria-label="Ativar ou desativar a voz">
+            <svg id="icon-speaker-on" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/>
+              <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+              <path d="M18.4 5.6a9 9 0 0 1 0 12.8" />
+            </svg>
+            <svg id="icon-speaker-off" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" hidden>
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/>
+              <line x1="23" y1="9" x2="17" y2="15" />
+              <line x1="17" y1="9" x2="23" y2="15" />
+            </svg>
+          </button>
+          <button id="btn-pause-speech" class="hctl" title="Pausar a fala (Espaço)" aria-pressed="false" aria-label="Pausar ou retomar a fala do Jarvis" disabled>
+            <svg id="icon-pause" viewBox="0 0 24 24" width="17" height="17" fill="currentColor" stroke="none">
+              <rect x="7" y="5" width="3.6" height="14" rx="1" />
+              <rect x="13.4" y="5" width="3.6" height="14" rx="1" />
+            </svg>
+            <svg id="icon-resume" viewBox="0 0 24 24" width="17" height="17" fill="currentColor" stroke="none" hidden>
+              <path d="M8.5 5.5v13c0 1 1.1 1.6 2 1.1l10-6.5a1.3 1.3 0 0 0 0-2.2l-10-6.5a1.3 1.3 0 0 0-2 1.1z" />
+            </svg>
+          </button>
+        </div>
+        <nav class="side-nav" aria-label="Navegação">
+          <button class="nav-item is-active" data-view="home">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7h-6v7H4a1 1 0 0 1-1-1V11z"/></svg>
+            <span>Início</span>
+          </button>
+          <button class="nav-item" data-view="conversa">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 6H8l-5 3V11.5A8.4 8.4 0 0 1 4 7.7 8.5 8.5 0 0 1 12 2a8.5 8.5 0 0 1 9 9.5z"/></svg>
+            <span>Conversa</span>
+          </button>
+          <button class="nav-item" data-view="memoria">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6M9 11h6M9 15h4"/></svg>
+            <span>Memória</span>
+          </button>
+          <button class="nav-item" data-view="tarefas">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg>
+            <span>Tarefas</span><span class="badge">18</span>
+          </button>
+          <button class="nav-item" data-view="lembretes">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21a2.3 2.3 0 0 0 4 0"/></svg>
+            <span>Lembretes</span><span class="badge badge-zero">0/2</span>
+          </button>
+          <button class="nav-item" data-view="habitos">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M5 7l14 10M5 17L19 7"/></svg>
+            <span>Hábitos</span><span class="badge badge-zero">0/3</span>
+          </button>
+          <button class="nav-item" data-view="timers">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <span>Timers</span>
+          </button>
+          <button class="nav-item is-active" data-view="musica">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            <span>Música</span>
+          </button>
+          <button class="nav-item" data-view="capitulos">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14l-4-2-4 2-4-2-4 2V6z"/></svg>
+            <span>Capitúdios</span>
+          </button>
+          <button class="nav-item" data-view="rotinas">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h18M7 3v4M17 3v4M4 20h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1z"/></svg>
+            <span>Rotinas</span>
+          </button>
+          <button class="nav-item" data-view="pc">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="1.5"/><path d="M8 21h8M12 17v4"/></svg>
+            <span>Meu PC</span>
+          </button>
+        </nav>
+        <div class="side-foot">
+          <div class="foot-status" id="state-line">JARVIS online. Aguardando comando.</div>
+          <div class="foot-time" id="clock-mini">--:--</div>
+        </div>
       </div>
-    </header>
 
-    <!-- HUD: relógio + data + botão circular (+) -->
-    <div class="hud">
-      <div class="hud-clock" id="clock">--:--</div>
-      <div class="hud-date" id="date">…</div>
-      <button id="btn-command" class="command-toggle" title="Abrir/fechar o painel de comando" aria-pressed="false" aria-controls="command-panel">
-        <svg class="command-toggle-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-          <line x1="12" y1="5" x2="12" y2="19" />
-          <line x1="5" y1="12" x2="19" y2="12" />
-        </svg>
-      </button>
+      <!-- ===== Conteúdo principal ===== -->
+      <main class="content">
+        <div class="content-topbar">
+          <button id="btn-collapse" class="hctl" title="Recolher (Esc)" aria-label="Recolher o Jarvis para a pílula">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-8 7 8 7"/></svg>
+          </button>
+          <button id="btn-close" class="hctl hctl--close" title="Fechar (Esc)" aria-label="Fechar o Jarvis">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6l-12 12"/></svg>
+          </button>
+        </div>
+        <div class="greeting">
+          <div class="greet-hello">Olá, <strong>Senhor.</strong></div>
+          <div class="greet-sub">Escreva, fale ou diga <em>"oi jarvis"</em> — eu estou de prontidão.</div>
+          <div class="greet-chip" id="greet-chip">Sistema normal</div>
+        </div>
 
-      <!-- Painel de comando (abre com o +) -->
-      <div id="command-panel" class="command-panel" hidden>
-        <input
-          id="input-message"
-          class="input"
-          type="text"
-          placeholder="Digite um comando para a Sexta-Feira…"
-          autocomplete="off"
-          spellcheck="false"
-          maxlength="500"
-          aria-label="Comando para a Sexta-Feira"
-        />
-        <div class="command-divider"></div>
-        <div id="response-area" class="response-area">A resposta aparecerá aqui…</div>
-        <div class="command-hint">Enter para enviar</div>
-      </div>
-    </div>
+        <!-- Conversa -->
+        <div class="chat" id="conversation" role="log" aria-live="polite"></div>
 
-    <!-- Zona de toque do microfone (invisível, sobre o núcleo da esfera) -->
-    <button id="btn-mic" class="orb-hit" title="Falar com a Sexta-Feira" aria-pressed="false" aria-label="Falar com a Sexta-Feira"></button>
+        <!-- Compositor / input -->
+        <form class="composer" id="composer" action="javascript:void(0)" autocomplete="off">
+          <input id="input-message" class="composer-input" type="text" placeholder="O que faço por você, Senhor?" autocomplete="off" spellcheck="false" maxlength="500" aria-label="Mensagem para o Jarvis" />
+          <button id="btn-mic" class="composer-btn composer-mic" type="button" title="Falar com o Jarvis (F9)" aria-label="Falar com o Jarvis">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="13" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M9 21h6"/></svg>
+          </button>
+          <button id="btn-send" class="composer-btn composer-send" type="submit" title="Enviar" aria-label="Enviar mensagem">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>
+          </button>
+        </form>
+        <div class="hint"><kbd>Enter</kbd> envia · <kbd>F9</kbd> fala · <kbd>Esc</kbd> recolhe</div>
 
-    <!-- Indicador de escuta -->
-    <div id="listening-indicator" class="listening-indicator" hidden>
-      <span class="wave"><span></span><span></span><span></span><span></span><span></span></span>
-      <span id="listening-text">ouvindo…</span>
-      <span class="level-bar" aria-hidden="true"><span id="level-bar-fill" class="level-bar-fill"></span></span>
-    </div>
+        <!-- Indicador de escuta -->
+        <div id="listening-indicator" class="listening-indicator" hidden>
+          <span class="wave"><span></span><span></span><span></span><span></span><span></span></span>
+          <span id="listening-text">ouvindo…</span>
+        </div>
+      </main>
 
-    <!-- Rodapé: status -->
-    <div id="state-line" class="state-line">SEXTA-FEIRA online. Aguardando comando.</div>
+      <!-- ===== Coluna direita ===== -->
+      <aside class="widget-col">
+        <div class="widget music-widget">
+          <div class="widget-title">Música</div>
+          <div class="music-art" id="music-art" aria-hidden="true">
+            <svg viewBox="0 0 48 48" width="34" height="34" fill="none" stroke="rgba(255,190,90,0.75)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="20" cy="17" r="8.5"/><path d="M20 13.2v7.6M17.5 17h5"/><path d="M33 30V15l-9 3.5V34a7 7 0 1 1-4-1.2"/></svg>
+          </div>
+          <div class="music-meta">
+            <div class="music-track" id="music-track">Nada tocando</div>
+            <div class="music-artist" id="music-artist">Spotify</div>
+          </div>
+          <div class="music-controls">
+            <button id="btn-prev" class="mctl" title="Anterior" aria-label="Música anterior">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6V4a1 1 0 0 0-1.6-.8L5 7.6a1 1 0 0 0 0 1.6L10.4 12a1 1 0 0 0 1.6-.8V8a8 8 0 1 1-8 8.5" /><path d="M4.5 12h.01"/></svg>
+            </button>
+            <button id="btn-toggle" class="mctl mctl-main" title="Tocar/pausar" aria-label="Tocar ou pausar">
+              <svg id="icon-play-pause" viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M8 5v14l12-7z"/></svg>
+            </button>
+            <button id="btn-next" class="mctl" title="Próxima" aria-label="Próxima música">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6V4a1 1 0 0 1 1.6-.8l5.4 4.4a1 1 0 0 1 0 1.6L13.6 14a1 1 0 0 1-1.6-.8V10a8 8 0 1 0 8 8.5"/><path d="M19.5 12h.01"/></svg>
+            </button>
+          </div>
+          <div class="music-status" id="music-status">—</div>
+        </div>
 
-    <!-- Conversa (overlay) -->
-    <div id="conversation-overlay" class="overlay" hidden>
-      <div class="overlay-head">
-        <span class="overlay-title">CONVERSA</span>
-        <button id="btn-close-overlay" class="hctl" title="Fechar a conversa">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-            <line x1="6" y1="6" x2="18" y2="18" />
-            <line x1="18" y1="6" x2="6" y2="18" />
-          </svg>
-        </button>
-      </div>
-      <main id="conversation" class="conversation" aria-live="polite"></main>
-    </div>
+        <div class="widget reminders-widget">
+          <div class="widget-title">Lembretes</div>
+          <div class="widget-big">0</div>
+          <div class="widget-hint">Nenhum pendente</div>
+        </div>
+
+        <div class="widget clock-widget">
+          <div class="widget-title">Horário</div>
+          <div class="clock-big" id="clock">--:--</div>
+          <div class="clock-date" id="date">…</div>
+        </div>
+      </aside>
+    </aside>
   </div>
 
   <script src="vad.js"></script>

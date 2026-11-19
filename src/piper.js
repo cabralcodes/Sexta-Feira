@@ -44,7 +44,7 @@ function piperSay(text) {
   // Limpeza best-effort de falas antigas no /tmp (mais de 1h)
   try {
     for (const f of fs.readdirSync(os.tmpdir())) {
-      if (f.startsWith('sexta-feira-voice-') && f.endsWith('.wav')) {
+      if (f.startsWith('jarvis-voice-') && f.endsWith('.wav')) {
         try {
           const fp = path.join(os.tmpdir(), f);
           if (Date.now() - fs.statSync(fp).mtimeMs > 3600000) fs.unlinkSync(fp);
@@ -55,7 +55,7 @@ function piperSay(text) {
 
   const outWav = path.join(
     os.tmpdir(),
-    `sexta-feira-voice-${process.pid}-${Date.now()}-${wavCounter++}.wav`
+    `jarvis-voice-${process.pid}-${Date.now()}-${wavCounter++}.wav`
   );
 
   return new Promise((resolve, reject) => {

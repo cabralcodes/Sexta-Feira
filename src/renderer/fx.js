@@ -15,7 +15,7 @@
   var W = 0;
   function fit() {
     var m = Math.min(window.innerWidth, window.innerHeight);
-    var size = Math.max(480, Math.min(1400, Math.floor(m)));
+    var size = Math.max(96, Math.min(1400, Math.floor(m)));
     W = size;
     c.width = size;
     c.height = size;
@@ -30,11 +30,10 @@
 
   var cx = 0, cy = 0;
 
-  // Offscreen: toda a cena é desenhada aqui, depois recebe 2 passes de blur (bloom)
+  // Offscreen: toda a cena é desenhada aqui e depois compuesta direto
   var off = document.createElement('canvas');
   var o = off.getContext('2d');
 
-  var hasF = 'filter' in x;
   var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function R(a, b) { return a + Math.random() * (b - a); }
@@ -166,10 +165,24 @@
   function dp(z) { return Math.min(1, Math.max(0, (z + 480) / 960)); }
   function glow(px, py, s, a) { o.globalAlpha = a; o.drawImage(spr, px - s / 2, py - s / 2, s, s); }
 
+  // Amplitude da fala → núcleo pulsa (0..1, setado pelo renderer via analisador de áudio)
+  var ampSmooth = 0;
+  // Flash curto no núcleo quando ela "presta atenção" (pensar/falar)
+  var eyeFlash = 0;
+  window.JarvisEyePulse = function () { eyeFlash = 1; };
+
   // ---------- Loop principal ----------
   function frame(ms) {
     var t = still ? 1 : ms / 1000;
-    var CY = 3.2, p = (t % CY) / CY, B = Math.exp(-Math.pow((p - .1) / .045, 2)), rs = 1 + .03 * B;
+    var ampRaw = 0;
+    try {
+      var a = window.__jarvisSpeechAmp;
+      ampRaw = (typeof a === 'number' && isFinite(a)) ? Math.min(1, Math.max(0, a)) : 0;
+    } catch { ampRaw = 0; }
+    ampSmooth += (ampRaw - ampSmooth) * .18;
+    var amp = ampSmooth;
+    eyeFlash = Math.max(0, eyeFlash - .016);
+    var CY = 3.2, p = (t % CY) / CY, B = Math.exp(-Math.pow((p - .1) / .045, 2)) + eyeFlash * .85, rs = 1 + .03 * B + amp * .09;
     var wR = (p - .08) * 1100, wA = Math.max(0, 1 - p * 1.2);
 
     var gy = .3, gx = .18, gz = t * .05;
@@ -273,10 +286,10 @@
     });
     o.globalAlpha = 1;
 
-    // Núcleo maior, laranja, uma batida por ciclo
-    var cr = (105 + B * 26) * S;
+    // Núcleo maior — pulsa BRADO no batimento e PELA FALA do Jarvis
+    var cr = (105 + B * 26 + amp * 36) * S;
     var cg = o.createRadialGradient(cx, cy, 0, cx, cy, cr * 2.4);
-    cg.addColorStop(0, 'rgba(255,240,200,' + (.92 + B * .08) + ')');
+    cg.addColorStop(0, 'rgba(255,240,200,' + Math.min(1, .92 + B * .08 + amp * .4).toFixed(3) + ')');
     cg.addColorStop(.16, 'rgba(255,170,60,.85)');
     cg.addColorStop(.5, 'rgba(255,100,0,.28)');
     cg.addColorStop(1, 'rgba(255,80,0,0)');
@@ -285,7 +298,7 @@
     o.arc(cx, cy, cr * 2.4, 0, 6.283);
     o.fill();
 
-    var dr = (62 + B * 10) * S;
+    var dr = (62 + B * 10 + amp * 20) * S;
     var dg = o.createRadialGradient(cx, cy, 0, cx, cy, dr);
     dg.addColorStop(0, 'rgba(255,250,235,1)');
     dg.addColorStop(.55, 'rgba(255,190,90,.9)');
@@ -300,7 +313,7 @@
     o.lineCap = 'butt';
     var R1 = 485 * S, R2 = 497 * S;
     o.lineWidth = 1.2 * S;
-    o.strokeStyle = 'rgba(255,140,40,' + (.22 + B * .1).toFixed(3) + ')';
+    o.strokeStyle = 'rgba(255,140,40,' + Math.min(1, .22 + B * .1 + amp * .28).toFixed(3) + ')';
     o.beginPath(); o.arc(cx, cy, R1, 0, 6.283); o.stroke();
     o.lineWidth = .8 * S;
     o.strokeStyle = 'rgba(255,120,30,.12)';
@@ -325,20 +338,10 @@
     x.clearRect(0, 0, W, W);
     x.globalCompositeOperation = 'lighter';
     var bg = x.createRadialGradient(cx, cy, 10, cx, cy, 540 * S);
-    bg.addColorStop(0, 'rgba(255,110,10,' + (.15 + B * .1) + ')');
+    bg.addColorStop(0, 'rgba(255,110,10,' + Math.min(1, .15 + B * .1 + amp * .2).toFixed(3) + ')');
     bg.addColorStop(1, 'rgba(0,0,0,0)');
     x.fillStyle = bg;
     x.fillRect(0, 0, W, W);
-    if (hasF) {
-      x.filter = 'blur(18px)';
-      x.globalAlpha = .7;
-      x.drawImage(off, 0, 0);
-      x.filter = 'blur(4px)';
-      x.globalAlpha = .5;
-      x.drawImage(off, 0, 0);
-      x.filter = 'none';
-      x.globalAlpha = 1;
-    }
     x.drawImage(off, 0, 0);
 
     if (!still) requestAnimationFrame(frame);

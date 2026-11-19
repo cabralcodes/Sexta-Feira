@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Ponte de voz offline (STT) da Sexta-Feira.
+# Ponte de voz offline (STT) do Jarvis.
 # Protocolo: JSON por linha nos dois sentidos (stdin/stdout).
 #   entrada : {"cmd":"reset"} | {"cmd":"pcm","audio":"<base64 int16 LE>"} | {"cmd":"final"} | {"cmd":"quit"}
 #   saída   : {"type":"ready"} | {"type":"partial","text":"..."} | {"type":"result","text":"..."} | {"type":"final","text":"..."}
