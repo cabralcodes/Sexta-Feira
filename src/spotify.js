@@ -52,9 +52,21 @@ async function spotifyWindow() {
   }
 }
 
-async function launchSpotify() {
-  const child = spawn('spotify', [], { detached: true, stdio: 'ignore' });
-  child.unref();
+function launchSpotify() {
+  // spawn NÃO lança erro síncrono para "binário inexistente" — ele emite o
+  // evento 'error' depois. Sem listener, o processo principal cairia sozinho
+  // (o try/catch não intercepta). Resolve true no 'spawn', false no 'error'.
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn('spotify', [], { detached: true, stdio: 'ignore' });
+    } catch {
+      return resolve(false);
+    }
+    child.on('error', () => resolve(false));
+    child.on('spawn', () => resolve(true));
+    child.unref();
+  });
 }
 
 async function waitForSpotifyWindow(timeoutMs) {
@@ -72,7 +84,8 @@ async function ensureSpotify() {
   const existing = await spotifyWindow();
   if (existing) return existing;
   try {
-    await launchSpotify();
+    const launched = await launchSpotify();
+    if (!launched) return null; // spotify não instalável/executável
   } catch {
     return null; // spotify não instalado/lançável
   }

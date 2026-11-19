@@ -1,4 +1,4 @@
-# Sexta-Feira
+# Jarvis
 
 Assistente pessoal de desktop inspirado no [Kobi](https://hiagorzandonadi.github.io/kobi), construído do zero como MVP usando apenas serviços e ferramentas gratuitas.
 
@@ -13,10 +13,21 @@ Assistente pessoal de desktop inspirado no [Kobi](https://hiagorzandonadi.github
 
 ## Stack
 
-- **Electron** (janela frameless, always-on-top)
+- **Electron** (janela frameless, always-on-top + pin no Hyprland)
 - Renderer **vanilla** HTML/CSS/JS (sem framework)
-- Cérebro: API compatível com OpenAI (Groq / Gemini Flash-Lite / Ollama local)
-- Voz: `SpeechRecognition` + `speechSynthesis` (pt-BR) · **atalho global: `F9`** (troque com `SEXTA_FEIRA_HOTKEY` no `.env`)
+- Cérebro: API compatível com OpenAI (Groq `openai/gpt-oss-120b` por padrão / Gemini Flash-Lite / Ollama local)
+- Voz: push-to-talk offline (faster-whisper pt-BR) + fala (Fish Audio / Piper fallback) · **atalho global: `F9`** (troque com `SEXTA_FEIRA_HOTKEY` no `.env`)
+- Pausar/retomar a fala: botão de pausa ao lado do alto-falante (dimmed quando nada toca), **Espaço** com a fala em curso, ou por voz — diga **"pausa a fala"** / **"retoma a fala"**
+- Música: MPRIS via D-Bus (`gdbus`) — sem playerctl, sem API Premium; resolução de faixas via **MusicBrainz → Deezer→ISRC→MusicBrainz → DuckDuckGo/Bing** (`src/track-resolver.js`)
+- Roteamento de intenção de mídia isolado em `src/intents.js` (puro, sem IO)
+- Testes: **Vitest** (`npm test`) cobre o roteamento e o resolver de faixas
+
+### Decisão de arquitetura (nov/2026): por que Electron + vanilla — e não Tauri/React/Svelte
+
+- **Tauri (Rust)** exigiria instalar toolchain Rust + dependências de sistema (webkit2gtk) **com sudo** e reescrever as ~700 linhas do processo principal que falam com D-Bus (gdbus), Hyprland (hyprctl), wpctl, systemd e sockets — risco alto, ganho zero em funcionalidade hoje.
+- **React/Svelte** no renderer: a UI (pill/gaveta, XWayland transparente) está estabilizada e foi tunada pixel a pixel; um rewrite às cegas arrisca regredir tudo isso. Vanilla aguenta bem este tamanho (~1,1 mil linhas de UI). Reavalie quando a UI crescer (ex.: tempo real de widgets, múltiplas janelas) — migração para **Svelte 5 + Vite + TS** é o caminho, incremental e por partes.
+- **O que melhorou de verdade sem reescrever:** tipagem via JSDoc progressiva na lógica crítica, rota cérebro→spotify corrigida (nunca mais "Pausado." ao pedir abrir), resolução de faixas com fonte estruturada (MusicBrainz), e testes automatizados.
+- **Electron continua sendo a escolha certa** aqui: acesso direto ao D-Bus da sessão (MPRIS), execução de `hyprctl`/`wpctl`, sockets Unix e instalação sem sudo (AppImage/.desktop já montados).
 
 ## Como rodar
 
@@ -43,7 +54,7 @@ Push-to-talk **100% offline**: toque no microfone, fale ("que horas são") e a r
 
 ## Abrir como aplicativo
 
-Instale o atalho (uma vez só) — depois é só procurar por **Sexta-Feira** no menu de aplicativos, clicar no atalho da Área de trabalho ou digitar `sexta-feira`:
+Instale o atalho (uma vez só) — depois é só procurar por **Jarvis** no menu de aplicativos, clicar no atalho da Área de trabalho ou digitar `sexta-feira`:
 
 ```bash
 packaging/install-desktop.sh
@@ -53,7 +64,7 @@ O script cria `~/.local/bin/sexta-feira`, a entrada `.desktop` no menu (Utilitá
 
 ## Tela cheia (padrão) ou janelinha?
 
-Por padrão a Sexta-Feira abre em **tela cheia estilo JARVIS**. Para voltar à janelinha always-on-top de 400×640 no canto inferior direito, adicione ao `.env`:
+Por padrão o Jarvis abre em **tela cheia no estilo JARVIS do Iron Man**. Para voltar à janelinha always-on-top de 400×640 no canto inferior direito, adicione ao `.env`:
 
 ```bash
 SEXTA_FEIRA_FULLSCREEN=0
@@ -68,15 +79,22 @@ Sem nenhuma chave, o núcleo responde o básico na hora (hora, data, contas — 
 | Caminho | Custo | Como ativar |
 |---|---|---|
 | **Ollama local** (recomendado: 100% offline) | grátis | `ollama pull qwen3:4b-instruct-2507-q4_K_M` (modelo escolhido via [llmfit](https://github.com/AlexsJones/llmfit) para RX 7600 8GB + 15GB RAM) |
-| **Groq** | grátis (~30 req/min) | defina `GROQ_API_KEY` no `.env` |
+| **Groq** | grátis (~30 req/min) | defina `GROQ_API_KEY` no `.env` — modelo padrão `openai/gpt-oss-120b` (o melhor tool calling gratuito disponível na sua conta); alternativas: `gpt-oss-20b`, `qwen/qwen3.8-27b` |
 | **Gemini Flash-Lite** | grátis | defina `GEMINI_API_KEY` no `.env` (conteúdo grátis pode treinar o Google) |
 
-A resolução automática é: `SEXTA_FEIRA_PROVIDER` → Groq → Gemini → Ollama. As ferramentas (`hora`, `data`, `clima`, `calcular`) são chamadas pelo modelo via *function calling*.
+A resolução automática é: `SEXTA_FEIRA_PROVIDER` → Groq → Cerebras → Gemini → Ollama. As ferramentas (`hora`, `data`, `clima`, `calcular`, música/mídia, web) são chamadas pelo modelo via *function calling*.
 
 ### Testando as ferramentas no terminal
 
 ```bash
 node -e "const t=require('./src/tools'); console.log(t.getHora(), t.getData(), t.calcular('(3+4)*5'))"
+```
+
+### Testes
+
+```bash
+npm install        # pega o vitest (devDependency)
+npm test           # vitest run — cobre intents (roteamento spotify) e o resolver de faixas (com fetch mockado)
 ```
 
 ### Desenvolvimento
@@ -101,6 +119,13 @@ src/
   env.js               # carregador mínimo de .env (sem dependência)
   tools.js             # ferramentas locais: hora, data, clima, calcular (Node puro)
   brain.js             # cérebro: fast-path local + LLM com function calling
+  intents.js           # roteamento de intenção de mídia em pt-BR (puro, sem IO)
+  track-resolver.js    # nome → spotify:track:<id> (MusicBrainz → Deezer/ISRC → DDG/Bing)
+  music.js             # controle de mídia MPRIS/D-Bus + tocar faixa resolvida
+  spotify.js           # abrir/focar a janela do Spotify (hyprctl, XWayland)
+  filler.js            # limpeza de comandos de voz (queries de música, caudas de cortesia)
+  web.js               # busca na web (DuckDuckGo) para a IA
+  volume.js            # volume do sistema via wpctl (PipeWire)
   piper.js             # ponte com o Piper (TTS offline pt_BR) — fallback de fala
   stt.js               # escuta pluggável: faster-whisper (padrão) | groq | vosk
   vosk-bridge.js       # ponte legada com a escuta Vosk (fallback/opção)
@@ -110,4 +135,7 @@ src/
     index.html         # interface
     styles.css         # tema dark
     renderer.js        # lógica da UI
+    fx.js              # esfera/orbe neural (canvas)
+    vad.js             # detecção de voz (VAD) no renderer
+  test/                  # suíte vitest (intents, track-resolver)
 ```

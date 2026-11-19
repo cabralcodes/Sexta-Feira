@@ -1,10 +1,10 @@
 'use strict';
 
-// Sexta-Feira — renderer (lógica da UI)
+// Jarvis — renderer (lógica da UI)
 // Voz: push-to-talk via botão-orbe (STT offline faster-whisper ou Groq) e fala
 // via speechSynthesis (com fallback para o Piper offline).
 
-const api = window.sextaFeira ?? {
+const api = window.jarvis ?? {
   minimize: () => {},
   close: () => {},
   toggleAlwaysOnTop: () => {},
@@ -13,6 +13,7 @@ const api = window.sextaFeira ?? {
   voice: null,
   stt: null,
   music: null,
+  panel: { expand: () => {}, collapse: () => {} },
   platform: 'unknown',
 };
 
@@ -22,39 +23,43 @@ const btnMic = document.getElementById('btn-mic');
 const btnSpeaker = document.getElementById('btn-speaker');
 const iconSpeakerOn = document.getElementById('icon-speaker-on');
 const iconSpeakerOff = document.getElementById('icon-speaker-off');
-const btnClose = document.getElementById('btn-close');
+const btnPauseSpeech = document.getElementById('btn-pause-speech');
+const iconPause = document.getElementById('icon-pause');
+const iconResume = document.getElementById('icon-resume');
 const listeningIndicator = document.getElementById('listening-indicator');
 const listeningText = document.getElementById('listening-text');
 const levelBarFill = document.getElementById('level-bar-fill');
 const stateLine = document.getElementById('state-line');
-const responseArea = document.getElementById('response-area');
-const btnCommand = document.getElementById('btn-command');
-const btnMusic = document.getElementById('btn-music');
-const commandPanel = document.getElementById('command-panel');
-const btnChat = document.getElementById('btn-chat');
-const conversationOverlay = document.getElementById('conversation-overlay');
-const btnCloseOverlay = document.getElementById('btn-close-overlay');
+const appRoot = document.getElementById('app');
+const clockMini = document.getElementById('clock-mini');
 const clockEl = document.getElementById('clock');
 const dateEl = document.getElementById('date');
+const miniPill = document.getElementById('miniPill');
+const miniPillTime = document.getElementById('mini-pill-time');
+const musicTrackEl = document.getElementById('music-track');
+const musicArtistEl = document.getElementById('music-artist');
+const musicStatusEl = document.getElementById('music-status');
+const musicArtEl = document.getElementById('music-art');
+const btnToggleMusic = document.getElementById('btn-toggle');
+const btnPrev = document.getElementById('btn-prev');
+const btnNext = document.getElementById('btn-next');
+const composerForm = document.getElementById('composer');
+const btnSend = document.getElementById('btn-send');
 
 const EMPTY_STATE_HTML = `
   <div class="empty-state">
-    <svg viewBox="0 0 32 32" aria-hidden="true">
-      <circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="1.6"/>
-      <circle cx="16" cy="16" r="5.5" fill="currentColor"/>
+    <svg viewBox="0 0 32 32" aria-hidden="true" fill="none">
+      <circle cx="16" cy="16" r="13" stroke="rgba(255,190,90,.5)" stroke-width="1.4"/>
+      <circle cx="16" cy="16" r="6" fill="#ffb35c"/>
+      <circle cx="16" cy="16" r="2.8" fill="#ffeacc"/>
     </svg>
-    <p>Olá. Eu sou a <strong>Sexta-Feira</strong>, sua assistente pessoal.<br>
-    Pergunte horas, clima e previsão — ou toque na orbe e fale.</p>
+    <p>Olá, Senhor. Eu sou o <strong>Jarvis</strong>. Pergunte as horas, o clima, o que toca — ou diga <em>"toque algo animado pra dançar"</em>.</p>
   </div>`;
 
 let isBusy = false;
 
 function setStateLine(text) {
   if (stateLine) stateLine.textContent = text;
-}
-
-function setResponse(text) {
-  if (responseArea) responseArea.textContent = text;
 }
 
 // Função pública para plugar a IA (hoje usa o cérebro via IPC; depois pode virar qualquer API)
@@ -64,42 +69,128 @@ async function sendToAI(text) {
 }
 window.sendToAI = sendToAI;
 
-function toggleCommandPanel(force) {
-  if (!commandPanel || !btnCommand) return;
-  const show = force !== undefined ? force : commandPanel.hidden;
-  commandPanel.hidden = !show;
-  btnCommand.setAttribute('aria-pressed', String(show));
+/* ---------- Modo compacto/expandido — estado vem do processo principal ---------- */
+const COLLAPSE_FADE_MS = 190;   // duração do fade-out antes de encolher a janela
+let isMini = true;              // inicia no modo mini
+let collapseAnimTimer = 0;
+
+function applyPanelMode(mode) {
+  const mini = mode !== 'expanded';
+  isMini = mini;
+  appRoot?.classList.toggle('compact', mini);
+  appRoot?.classList.toggle('expanded', !mini);
+  if (!mini) setStateLine?.('JARVIS online. Aguardando comando.');
 }
 
-if (btnCommand) {
-  btnCommand.addEventListener('click', () => toggleCommandPanel());
+function clearPanelTimers() {
+  if (collapseAnimTimer) { clearTimeout(collapseAnimTimer); collapseAnimTimer = 0; }
 }
 
-function toggleConversation(force) {
-  if (!conversationOverlay) return;
-  const show = force !== undefined ? force : conversationOverlay.hidden;
-  conversationOverlay.hidden = !show;
-  btnChat?.setAttribute('aria-pressed', String(show));
-  btnChat?.classList.toggle('is-active', show);
+// recebido via preload 'panel:state' — enviado pelo principal após cada setBounds
+if (api.panel?.onState) {
+  api.panel.onState((mode) => applyPanelMode(mode));
 }
 
-if (btnChat) btnChat.addEventListener('click', () => toggleConversation());
-if (btnCloseOverlay) btnCloseOverlay.addEventListener('click', () => toggleConversation(false));
+function expandPanel() {
+  clearPanelTimers();
+  appRoot?.classList.remove('is-leaving');
+  api.panel?.expand(); // main process: anima bounds e envia panel:state
+}
 
-// Botão de música: tocar/pausar no player MPRIS (Spotify, Firefox, Chromium…)
-if (btnMusic && api.music) {
-  btnMusic.addEventListener('click', async () => {
-    try {
-      const result = await api.music.toggle();
-      addMessage('assistant', result, 'local');
-      speak(result);
-    } catch (err) {
-      addMessage('assistant', `Não consegui controlar a música agora: ${err?.message ?? err}`, 'error');
-    }
+function collapsePanel() {
+  if (isMini) return;
+  clearPanelTimers();
+  appRoot?.classList.add('is-leaving');
+  collapseAnimTimer = setTimeout(() => {
+    collapseAnimTimer = 0;
+    api.panel?.collapse(); // main process: anima bounds e envia panel:state
+    appRoot?.classList.remove('is-leaving');
+  }, COLLAPSE_FADE_MS);
+}
+
+function togglePanel() {
+  if (isMini) expandPanel();
+  else collapsePanel();
+}
+
+if (appRoot) {
+  appRoot.addEventListener('pointerdown', () => {
+    clearPanelTimers();
   });
 }
+const btnClose = document.getElementById('btn-close');
+const btnCollapse = document.getElementById('btn-collapse');
+// aplica o modo inicial logo na abertura (o main também emite panel:state em cada setBounds)
+applyPanelMode(api.panel?.initial?.() ?? 'mini');
+
+// Muda logger de música (MPRIS)
+function refreshMusicHud() {
+  if (!api.music) return;
+  api.music.status().then((r) => {
+    if (musicTrackEl) musicTrackEl.textContent = r?.title ?? 'Nada tocando';
+    if (musicArtistEl) musicArtistEl.textContent = r?.artist ?? (r?.player ? `Player: ${r.player}` : 'Spotify');
+    if (musicStatusEl) musicStatusEl.textContent = r?.status ?? '—';
+  }).catch(() => {
+    if (musicTrackEl) musicTrackEl.textContent = 'Player não encontrado';
+  });
+}
+
+async function toggleMusic() {
+  if (!api.music) return;
+  try {
+    const result = await api.music.toggle();
+    addMessage('assistant', result, 'local');
+    setTimeout(refreshMusicHud, 800);
+    speak(result);
+  } catch (err) {
+    addMessage('assistant', `Não consegui controlar a música agora: ${err?.message ?? err}`, 'error');
+  }
+}
+if (btnToggleMusic) btnToggleMusic.addEventListener('click', toggleMusic);
+if (btnNext && api.music) btnNext.addEventListener('click', () => api.music.next().then(refreshMusicHud).catch(() => {}));
+if (btnPrev && api.music) btnPrev.addEventListener('click', () => api.music.previous().then(refreshMusicHud).catch(() => {}));
+
+async function changeMusicViaAssistant(cmd) {
+  // “tosque anitta” / “pause a música” pelo gatilho direto ajudam o Jarvis a ficar interativo na UI
+  sendText(cmd);
+}
+
+// Refresh leve e regular: mostra o que toca agora no widget
+async function refreshMiniNow() {
+  if (!api.music) return;
+  try {
+    const r = await api.music.status();
+    const el = document.getElementById('mini-now');
+    if (!el) return;
+    el.textContent = r?.status === 'Playing' && r?.title ? r.title : r?.status === 'Paused' ? 'Pausado' : 'Pronto';
+    el.classList.toggle('is-live', r?.status === 'Playing');
+  } catch { /* MPRIS indisponível */ }
+}
+
+if (api.music) {
+  refreshMusicHud();
+  refreshMiniNow();
+  setInterval(() => { refreshMusicHud(); refreshMiniNow(); }, 2500);
+}
+// Esc: colapsa para o modo mini (a bolinha espera o seu hover)
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') toggleConversation(false);
+  if (event.key === 'Escape') collapsePanel();
+});
+
+// Espaço: pausa/retoma a fala do Jarvis — só quando ele está falando (ou pausado)
+// e quando o alvo não é um campo de texto nem um botão (o botão se ativa sozinho).
+function isEditableTarget(el) {
+  if (!el) return false;
+  const tag = (el.tagName ?? '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable === true;
+}
+window.addEventListener('keydown', (event) => {
+  if (event.code !== 'Space') return;
+  if (isEditableTarget(event.target)) return;
+  if (event.target && typeof event.target.closest === 'function' && event.target.closest('button')) return;
+  if (!isSpeechActive() && !currentSpeechPaused) return;
+  event.preventDefault();
+  toggleSpeechPause();
 });
 
 /* ---------- Utilitários de UI ---------- */
@@ -157,12 +248,12 @@ function addThinkingBubble() {
 
 function updateHud() {
   const now = new Date();
-  clockEl.textContent = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  dateEl.textContent = now.toLocaleDateString('pt-BR', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-  });
+  const hora = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const data = now.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+  if (clockMini) clockMini.textContent = hora;
+  if (clockEl) clockEl.textContent = hora;
+  if (dateEl) dateEl.textContent = data;
+  if (miniPillTime) miniPillTime.textContent = hora;
 }
 
 setInterval(updateHud, 1000);
@@ -177,26 +268,33 @@ async function sendText(text) {
   isBusy = true;
   btnMic.classList.add('is-busy');
   setStateLine('Processando…');
-  setResponse('Processando…');
 
   const thinking = addThinkingBubble();
-  if (window.SextaEyePulse) window.SextaEyePulse();
+  if (window.JarvisEyePulse) window.JarvisEyePulse();
   try {
     const result = await sendToAI(text);
     thinking.remove();
     const replyText = result?.reply ?? '(sem resposta)';
     addMessage('assistant', replyText, result?.via);
-    setResponse(replyText);
-    speak(replyText);
+    const action = result?.action;
+    if (action === 'tts:pause') {
+      // "pausa a fala" por voz: interrompe a fala em curso — não fala por cima
+      const didPause = pauseSpeech();
+      setStateLine(didPause ? 'Fala pausada — Espaço ou o botão retomam.' : 'Nada em reprodução no momento.');
+    } else if (action === 'tts:resume') {
+      const didResume = resumeSpeech();
+      setStateLine(didResume ? 'Retomando a fala…' : 'Nada pausado no momento.');
+    } else {
+      speak(replyText);
+    }
   } catch (err) {
     thinking.remove();
     console.error('Falha ao falar com o cérebro:', err);
     addMessage('assistant', 'Tive um problema ao pensar agora. Tente de novo.', 'error');
-    setResponse('Falha ao processar a sua pergunta. Veja os detalhes na conversa.');
   } finally {
     isBusy = false;
     btnMic.classList.remove('is-busy');
-    if (!voiceEnabled) setStateLine('SEXTA-FEIRA online. Aguardando comando.');
+    if (!voiceEnabled) setStateLine('JARVIS online. Aguardando comando.');
     input.focus();
   }
 }
@@ -208,8 +306,25 @@ async function sendMessage() {
   await sendText(text);
 }
 
+if (composerForm) composerForm.addEventListener('submit', (event) => { event.preventDefault(); sendMessage(); });
+if (btnSend) btnSend.addEventListener('click', sendMessage);
 input.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') sendMessage();
+});
+
+/* ---------- Mini-pill: clique alterna o painel ---------- */
+if (miniPill) {
+  miniPill.addEventListener('click', togglePanel);
+  miniPill.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); togglePanel(); }
+  });
+}
+
+/* ---------- Nav: feedback visual ---------- */
+document.querySelectorAll('.nav-item').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('is-active', b === btn));
+  });
 });
 
 /* ---------- Voz: escuta offline (Vosk, pt_BR) e fala ---------- */
@@ -223,12 +338,12 @@ let micProcessor = null;
 const STT_SAMPLE_RATE = 16000;
 
 // VAD: detecta o fim da fala (pausa de ~2s) e envia sozinho
-const vadLib = window.SextaVAD ?? null;
+const vadLib = window.JarvisVAD ?? null;
 let vad = null;
 let vadFired = false;
 
 // Preferência de voz (persistente)
-let voiceEnabled = localStorage.getItem('sexta-feira.voice') !== 'off';
+let voiceEnabled = (localStorage.getItem('jarvis.voice') ?? localStorage.getItem('sexta-feira.voice')) !== 'off';
 
 function renderSpeakerToggle() {
   btnSpeaker.classList.toggle('is-active', voiceEnabled);
@@ -239,25 +354,195 @@ function renderSpeakerToggle() {
 
 btnSpeaker.addEventListener('click', () => {
   voiceEnabled = !voiceEnabled;
-  localStorage.setItem('sexta-feira.voice', voiceEnabled ? 'on' : 'off');
+  localStorage.setItem('jarvis.voice', voiceEnabled ? 'on' : 'off');
   renderSpeakerToggle();
   if (!voiceEnabled) stopSpeaking();
 });
+if (btnPauseSpeech) {
+  btnPauseSpeech.addEventListener('click', () => toggleSpeechPause());
+  // estado inicial do botão: já vem `disabled` no HTML — sem tocar em let/const aqui (TDZ)
+}
 
 function setListening(active) {
   isListening = active;
   btnMic.classList.toggle('is-listening', active);
   btnMic.setAttribute('aria-pressed', String(active));
   listeningIndicator.hidden = !active;
-  setStateLine(active ? 'ouvindo…' : 'SEXTA-FEIRA online. Aguardando comando.');
-  if (active && window.SextaEyePulse) window.SextaEyePulse();
+  setStateLine(active ? 'ouvindo…' : 'JARVIS online. Aguardando comando.');
+  if (active && window.JarvisEyePulse) window.JarvisEyePulse();
 }
 
 let piperHintShown = false;
 let currentAudio = null; // <audio> da fala em curso — cancelar antes de começar outra
 
+/* ---------- Orbe pulsando com a fala ---------- */
+// window.__jarvisSpeechAmp (0..1) é lido pelo fx.js a cada frame.
+// Caminho real (arquivo Fish/Piper): analisador de áudio mede a amplitude de verdade.
+// Caminho speechSynthesis (vozes do sistema): não dá pra "ouvir" a fala —
+// geramos um envelope sintético de sílaba pra dar a mesma sensação.
+
+let speechAmpCtx = null;
+let speechAmpRaf = 0;
+let pulseMode = null;       // 'analyser' | 'synthetic' | null — com o que o orbe está pulsando
+let pulseAnalyser = null;   // { analyser, buf } quando o medidor real está plugado
+let currentSpeechPaused = false;
+let synthTarget = 0.28;
+let synthCur = 0;
+let synthNextSwap = 0;
+
+function writeSpeechAmp(v) {
+  window.__jarvisSpeechAmp = Math.min(1, Math.max(0, v));
+}
+
+function stopSpeechAmplitude() {
+  if (speechAmpRaf) cancelAnimationFrame(speechAmpRaf);
+  speechAmpRaf = 0;
+  pulseMode = null;
+  pulseAnalyser = null;
+  synthCur = 0;
+  synthTarget = 0.28;
+  synthNextSwap = 0;
+  writeSpeechAmp(0);
+}
+
+/* Loop de amplitude sobre um <audio> já plugado (start e o RESUME usam a mesma coisa) */
+function runAnalyserLoop() {
+  if (!pulseAnalyser) return;
+  const { analyser, buf } = pulseAnalyser;
+  const loop = () => {
+    speechAmpRaf = requestAnimationFrame(loop);
+    analyser.getByteTimeDomainData(buf);
+    let sum = 0;
+    for (let i = 0; i < buf.length; i += 1) {
+      const v = (buf[i] - 128) / 128;
+      sum += v * v;
+    }
+    writeSpeechAmp(Math.sqrt(sum / buf.length) * 2.6); // ganho calibrado p/ voz falada
+  };
+  loop();
+}
+
+function startAnalyserPulse(audioEl) {
+  // Retorna promise<boolean>: true se conseguiu plugar o medidor de verdade
+  return (async () => {
+    try {
+      if (!speechAmpCtx) speechAmpCtx = new AudioContext();
+      if (speechAmpCtx.state !== 'running') {
+        await speechAmpCtx.resume().catch(() => {});
+      }
+      // Se o contexto não subiu, NÃO pluga o grafo (senão a fala sairia muda)
+      if (speechAmpCtx.state !== 'running') return false;
+      const source = speechAmpCtx.createMediaElementSource(audioEl); // uma vez por elemento
+      const analyser = speechAmpCtx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.5;
+      source.connect(analyser);
+      analyser.connect(speechAmpCtx.destination);
+      pulseMode = 'analyser';
+      pulseAnalyser = { analyser, buf: new Uint8Array(analyser.fftSize) };
+      runAnalyserLoop();
+      return true;
+    } catch (err) {
+      console.error('Medidor de amplitude da fala indisponível:', err);
+      return false;
+    }
+  })();
+}
+
+function startSyntheticPulse() {
+  stopSpeechAmplitude();
+  pulseMode = 'synthetic';
+  const loop = (ms) => {
+    speechAmpRaf = requestAnimationFrame(loop);
+    if (ms >= synthNextSwap) {
+      synthTarget = 0.16 + Math.random() * 0.62;
+      synthNextSwap = ms + 90 + Math.random() * 140;
+    }
+    synthCur += (synthTarget - synthCur) * 0.22;
+    writeSpeechAmp(synthCur + Math.random() * 0.06);
+  };
+  speechAmpRaf = requestAnimationFrame(loop);
+}
+
+/* ---------- Pausar / retomar a fala ---------- */
+
+function isSpeechActive() {
+  if (currentAudio) return !currentAudio.ended;
+  if (window.speechSynthesis) {
+    return Boolean(speechSynthesis.speaking || speechSynthesis.pending || speechSynthesis.paused);
+  }
+  return false;
+}
+
+function updatePauseButton() {
+  if (!btnPauseSpeech) return;
+  const active = isSpeechActive() || currentSpeechPaused;
+  btnPauseSpeech.disabled = !active;
+  btnPauseSpeech.setAttribute('aria-pressed', String(currentSpeechPaused));
+  btnPauseSpeech.title = currentSpeechPaused ? 'Retomar a fala (Espaço)' : 'Pausar a fala (Espaço)';
+  if (iconPause) iconPause.hidden = currentSpeechPaused;
+  if (iconResume) iconResume.hidden = !currentSpeechPaused;
+}
+
+/* Silencia o orbe e o microfone visual, mas MANTÉM a fala pausável/retomável */
+function pauseSpeech() {
+  if (currentSpeechPaused || !isSpeechActive()) return false;
+  let paused = false;
+  if (window.speechSynthesis) {
+    try {
+      if (speechSynthesis.speaking || speechSynthesis.pending) {
+        speechSynthesis.pause();
+        paused = true;
+      }
+    } catch { /* motor indisponível */ }
+  }
+  if (currentAudio && !currentAudio.paused) {
+    try {
+      currentAudio.pause();
+      paused = true;
+    } catch { /* já parado */ }
+  }
+  if (!paused) return false;
+  if (speechAmpRaf) cancelAnimationFrame(speechAmpRaf);
+  speechAmpRaf = 0;
+  synthCur = 0;
+  writeSpeechAmp(0);
+  currentSpeechPaused = true;
+  btnMic.classList.remove('is-speaking');
+  updatePauseButton();
+  return true;
+}
+
+function resumeSpeech() {
+  if (!currentSpeechPaused) return false;
+  let resumed = false;
+  if (window.speechSynthesis && speechSynthesis.paused) {
+    try {
+      speechSynthesis.resume();
+      resumed = true;
+    } catch { /* motor indisponível */ }
+  }
+  if (currentAudio && currentAudio.paused) {
+    currentAudio.play().catch(() => { /* autoplay vetado — o usuário clica de novo */ });
+    resumed = true;
+  }
+  currentSpeechPaused = false;
+  if (pulseMode === 'analyser' && pulseAnalyser) runAnalyserLoop();
+  else if (pulseMode === 'synthetic') startSyntheticPulse();
+  btnMic.classList.add('is-speaking');
+  updatePauseButton();
+  return resumed;
+}
+
+function toggleSpeechPause() {
+  if (currentSpeechPaused) return resumeSpeech();
+  return pauseSpeech();
+}
+
 function stopSpeaking() {
   if (window.speechSynthesis) speechSynthesis.cancel();
+  stopSpeechAmplitude();
+  currentSpeechPaused = false;
   if (currentAudio) {
     try {
       currentAudio.pause();
@@ -267,18 +552,20 @@ function stopSpeaking() {
     currentAudio = null;
   }
   btnMic.classList.remove('is-speaking');
+  updatePauseButton();
 }
 
 async function speak(text) {
   if (!voiceEnabled) {
-    setStateLine('SEXTA-FEIRA online. Aguardando comando.');
+    setStateLine('JARVIS online. Aguardando comando.');
     return;
   }
 
   // Nunca duas falas por cima: interrompe o que estiver tocando
   stopSpeaking();
   setStateLine('falando…');
-  if (window.SextaEyePulse) window.SextaEyePulse();
+  updatePauseButton();
+  if (window.JarvisEyePulse) window.JarvisEyePulse();
 
   // 1) Vozes do sistema via speechSynthesis (se houver, ex.: espeak-ng instalado)
   const voices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
@@ -289,19 +576,23 @@ async function speak(text) {
     utterance.voice = ptVoice;
     utterance.rate = 1.02;
     btnMic.classList.add('is-speaking');
+    startSyntheticPulse();
     const done = () => {
+      stopSpeechAmplitude();
       btnMic.classList.remove('is-speaking');
-      setStateLine('SEXTA-FEIRA online. Aguardando comando.');
+      setStateLine('JARVIS online. Aguardando comando.');
+      updatePauseButton();
     };
     utterance.onend = done;
     utterance.onerror = done;
     speechSynthesis.speak(utterance);
+    updatePauseButton();
     return;
   }
 
   // 2) Voz via dispatcher: Fish (se FISH_API_KEY) → Piper (offline) — sem vozes no sistema
   if (!api.voice) {
-    setStateLine('SEXTA-FEIRA online. Aguardando comando.');
+    setStateLine('JARVIS online. Aguardando comando.');
     return;
   }
   try {
@@ -311,26 +602,34 @@ async function speak(text) {
         piperHintShown = true;
         addMessage('system', 'Sem voz disponível: defina FISH_API_KEY no .env (Fish Audio) ou rode packaging/install-piper.sh (offline).');
       }
-      setStateLine('SEXTA-FEIRA online. Aguardando comando.');
+      setStateLine('JARVIS online. Aguardando comando.');
       return;
     }
     const { file } = await api.voice.say(text);
     const audio = new Audio(`file://${file}`);
+    const pulsePlugged = await startAnalyserPulse(audio);
+    if (!pulsePlugged) startSyntheticPulse();
     currentAudio = audio;
     btnMic.classList.add('is-speaking');
     audio.onended = () => {
       if (currentAudio === audio) currentAudio = null;
+      stopSpeechAmplitude();
       btnMic.classList.remove('is-speaking');
-      setStateLine('SEXTA-FEIRA online. Aguardando comando.');
+      setStateLine('JARVIS online. Aguardando comando.');
+      updatePauseButton();
     };
     audio.onerror = () => {
+      stopSpeechAmplitude();
       btnMic.classList.remove('is-speaking');
-      setStateLine('SEXTA-FEIRA online. Aguardando comando.');
+      setStateLine('JARVIS online. Aguardando comando.');
+      updatePauseButton();
     };
     await audio.play();
+    updatePauseButton();
   } catch (err) {
     btnMic.classList.remove('is-speaking');
-    setStateLine('SEXTA-FEIRA online. Aguardando comando.');
+    setStateLine('JARVIS online. Aguardando comando.');
+    updatePauseButton();
     console.error('Falha na síntese de fala:', err);
   }
 }
@@ -456,15 +755,13 @@ function toggleListening() {
 }
 
 btnMic.addEventListener('click', toggleListening);
+if (btnCollapse) btnCollapse.addEventListener('click', collapsePanel);
+if (btnClose) btnClose.addEventListener('click', () => api.close());
 
 // Atalho global (F9 por padrão, SEXTA_FEIRA_HOTKEY no .env): mesma ação do botão
 if (api.onVoiceToggle) {
   api.onVoiceToggle(() => toggleListening());
 }
-
-/* ---------- Controles da janela (fullscreen: só fechar) ---------- */
-
-btnClose.addEventListener('click', () => api.close());
 
 /* ---------- Estado inicial ---------- */
 

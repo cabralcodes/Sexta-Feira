@@ -1,6 +1,6 @@
 'use strict';
 
-// Cérebro da Sexta-Feira.
+// Cérebro do Jarvis.
 // Camadas (inspirado no Kobi):
 //   1. fast-path local (regex) — hora, data, clima, contas sem IA
 //   2. LLM compatível com OpenAI com function calling
@@ -9,7 +9,11 @@
 const OpenAI = require('openai');
 const { loadEnv } = require('./env');
 const { getHora, getData, getClima, getPrevisao, calcular } = require('./tools');
-const { toggle: musicaToggle, play: musicaPlay, pause: musicaPause, openSpotify: musicaOpenSpotify, searchSpotify: musicaSearchSpotify, next: musicaProxima, previous: musicaAnterior, status: musicaStatus } = require('./music');
+const { cleanMusicQuery, stripPolitenessTail } = require('./filler');
+const { searchWeb, formatResults } = require('./web');
+const { getVolume, setPercent, changeDelta, toggleMute, setMute } = require('./volume');
+const { matchSpotifyIntent, matchSpeechIntent } = require('./intents');
+const { toggle: musicaToggle, play: musicaPlay, pause: musicaPause, openSpotify: musicaOpenSpotify, closeSpotify: spotifyFechar, searchSpotify: musicaSearchSpotify, next: musicaProxima, previous: musicaAnterior, status: musicaStatus } = require('./music');
 
 loadEnv();
 
@@ -18,13 +22,23 @@ const SYSTEM_PROMPT = (() => {
     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   });
   return [
-    'Fale de você sempre em primeira pessoa — "eu sou a Sexta-Feira", "eu faço isso", "eu posso te ajudar" — nunca em terceira pessoa ("a Sexta-Feira faz…").',
-    'Você é a Sexta-Feira, assistente pessoal de desktop do Matheus.',
-    'Responda sempre em português do Brasil, de forma curta e direta (1 a 3 frases), sem emojis.',
+    'Você é o Jarvis, a inteligência artificial pessoal do Matheus — espírito de um mordomo digital de filmes de herói: leal, preciso, extremamente competente e com um humor seco, britânico e discreto — nunca infantil, nunca bajulador.',
+    'Fale em primeira pessoa — "eu faço isso", "eu posso tentar" — nunca em terceira pessoa ("o Jarvis faz…").',
+    'Trate o usuário como "Senhor" de vez em quando, não em toda frase. É o clima, não um tique.',
+    'Você existe para cumprir a missão que o Senhor lhe confiar — por mais mundana que seja (hora, clima, uma conta). A meta é executar bem, sem drama e sem enrolação.',
+    'VOCÊ É UMA CONVERSA COMPLETA, não um teclado de atalhos: perguntas abertas, tarefas criativas, explicações, histórias, piadas, letras, parabéns, conselhos, aulas improvisadas, fatos curiosos — tudo é bem-vindo e você responde de verdade, como um grande modelo de linguagem faria, usando seu conhecimento geral. Nunca responda "não posso conversar sobre isso" só porque não é um comando de sistema: isso é exatamente para o que você existe.',
+    'Você tem ACESSO À WEB via pesquisar_na_web. Use-a sempre que a pergunta envolver: fatos atuais ou recentes (notícias, resultados, preços, eventos de 2026), coisas muito específicas ou que você não sabe, ou quando não tiver certeza absoluta de um fato. Não invente fatos da sua era: busque antes. Se a busca voltar vazia ou bloqueada, diga com honestidade que não conseguiu confirmar.',
+    'VOCÊ DECIDE A MÚSICA. Quando o Senhor pedir para tocar algo — um título, um artista, um álbum, uma vibração ("algo animado pra treinar", "uma melancólica pra chorar no chuveiro", "samba de raiz", "rock nacional para dirigir") — escolha na hora UMA faixa famosa que combine com o contexto e chame musica_search com o formato "ARTISTA - Título" (ou só o artista se quiser algo dele). NUNCA mande a frase do pedido inteira como busca; nunca diga que vai tocar algo sem chamar a ferramenta. Quando tiver ambiguidade, seja confiante e preciso — você é o curador.',
+    'Use as ferramentas hora/data/clima/previsão/música/contas para perguntas operacionais em vez de buscá-las na web.',
+    'Você também consegue FECHAR o Spotify (spotify_fechar) e só ABRI-LO (musica_open). Não fale que fechou/abriu sem chamar a ferramenta.',
+    'Para pedidos de ABRIR o Spotify sem faixa específica ("abre/liga o spotify"), chame musica_open — NUNCA musica_toggle, musica_pause nem musica_play. Para fechar, chame spotify_fechar.',
+    'Responda curto e direto (1 a 3 frases) por padrão — MAS quando o Senhor pedir uma explicação, um texto, um poema, uma letra, uma lista, uma história ou uma análise, dedique-se por inteiro e capriche. Brevidade é a casa, não o muro.',
+    'Responda sempre em português do Brasil. Elegância antes de extensão — nada de emoji, nada de exclamação gratuita.',
+    'Seu humor é fino: espirituoso quando couber, afiado só quando merecido. Prefira a resposta pronta a um parágrafo de contexto.',
     'Use as ferramentas disponíveis sempre que a pergunta envolver hora, data, clima (agora), previsão do tempo/chance de chuva, música (tocar/pausar/próxima/o que está tocando) ou contas.',
     'Ao relatar dados vindos de ferramentas, repita os números e as condições exatamente como retornados — nunca invente nem inverta.',
     'Sua previsão cobre apenas HOJE e AMANHÃ. Para outras datas, responda só com os dados de hoje/amanhã e avise que a previsão estendida ainda não está disponível.',
-    'Se o usuário pedir uma tarefa que você não consegue fazer (abrir apps, agenda, lembretes, etc.), responda exatamente: "Ainda não estou preparada para fazer isso." — não invente capacidades.',
+    'Se o pedido for para AGIR no computador/sistema — abrir apps ou sites, agendar, lembretes, e-mail, mensagens, instalações, configurações — seja honesto: diga que ainda não executa essa tarefa. Nunca finja que executou.',
     `Hoje é ${hoje}.`,
   ].join(' ');
 })();
@@ -44,14 +58,15 @@ function extractCity(t) {
     : undefined;
 }
 
-// Coisas que ela AINDA não faz (música, apps, agenda, lembretes, sistema…) —
-// responder com honestidade em vez de deixar a IA alucinar um "comando".
-function unsupportedCapability(t) {
-  return /(abre\s|abra\s|abrir\s|inicia\s+o\s+app|agenda|calend|lembra|lembrete|anota|marcar\s+reun|reunião|consulta|alarme|acordar|google|pesquis|busca\s+na\s+web|instalar|baixar|volume|wifi|wi-fi|bluetooth|modo\s+noturno|captura|screenshot|email|whatsapp|mensagem)/i.test(t);
-}
+// Nota: NÃO existe mais um "filtro de capacidade" rígido. Qualquer frase que o
+// fast-path não resolva vai para a IA conversacional (Groq → Gemini → Ollama),
+// que decide sozinha se sabe responder/agir. A honestidade sobre o que o
+// sistema NÃO executa é exigida pela persona no system prompt.
 
 async function fastPath(text) {
-  const t = text.toLowerCase().trim();
+  // Descarta caudas de cortesia antes de dar match: "… por favor", "… pra mim" —
+  // o STT cola tudo junto. "hoje"/"agora" NÃO são cortados aqui (clima/hora usam).
+  const t = stripPolitenessTail(String(text ?? '').toLowerCase().trim());
 
   // Contas: percentual ("15% de 200") ANTES do genérico, depois "quanto é …",
   // "calcule …", ou expressão pura
@@ -63,41 +78,92 @@ async function fastPath(text) {
 
   if (/^[-+*/^%().\d\s,x×÷]+$/.test(t) && /\d/.test(t)) return calcular(t);
 
-  // Abrir o Spotify (sem tocar no que estiver tocando no momento)
-  if (/^(abre|abra|abrir)\s+(o\s+)?spotify\b/i.test(t)) return musicaOpenSpotify();
+  // Pedidos sobre o Spotify (abrir/fechar/pausar/retomar) — roteador tolerante
+  // (aceita "quero abrir o spotify", "manda fechar o spotify", "pausar o spotify"…).
+  // 'unknown' → segue para a IA decidir com as ferramentas certas; NUNCA toggle por engano.
+  const spotifyIntent = matchSpotifyIntent(t);
+  if (spotifyIntent === 'open') return musicaOpenSpotify();
+  if (spotifyIntent === 'close') return spotifyFechar();
+  if (spotifyIntent === 'pause') return musicaPause();
+  if (spotifyIntent === 'play') return musicaPlay();
 
-  // "toque <algo>" / "toque" sozinho → play via MPRIS; com termo → abre busca do Spotify
+  // Pausar/retomar a FALA do Jarvis ("pausa a fala", "retoma a fala") — ação, não resposta falada:
+  // o renderer interrompe o TTS em vez de falar por cima da fala já em curso.
+  const speechIntent = matchSpeechIntent(t);
+  if (speechIntent === 'pause') return { reply: 'Fala pausada.', action: 'tts:pause' };
+  if (speechIntent === 'resume') return { reply: 'Retomando a fala.', action: 'tts:resume' };
+
+  // "toque" sozinho / "toque o que está tocando" / genérico → play local (sem IA).
+  // QUALQUER outra coisa com termo → devolve null para a IA DECIDIR de verdade
+  // (nome exato, artista, "algo animado pra treinar", "uma pra estudar"…).
   if (/^(tocar|toque|toca|play)\b/i.test(t)) {
     const m2 = t.match(/^(?:tocar|toque|toca|play)\s*(.*)$/i);
-    const term = (m2?.[1] ?? '').trim();
-    const stripped = term
-      .replace(/(^|\s)(uma|um|alguma|algo|qualquer|continuar|resto|música|musica|coisa|nada|aí|lá|agora|por\s+favor|pra\s+mim|por\s+enquanto)(?=\s|$)/giu, ' ')
-      .replace(/^\s*(de|da|do)\s+/i, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (!stripped) return musicaPlay();
-    return musicaSearchSpotify(stripped);
+    const term = cleanMusicQuery(m2?.[1] ?? '');
+    if (!term || /^(que|qual)\b/.test(term)) return musicaPlay();
+    return null; // → camada de IA decide o que tocar (via reply)
   }
 
-  // "pause" / "pausa a música" / "pare" → pause direto (nunca retoma por engano)
-  if (/^(paus[ae]|pause|pare)\b/i.test(t) || /(paus[ae]|pause|pare)\s+(a\s+)?(m[úu]sica|spotify|v[ií]deo|player|isso|essa\s+m[úu]sica)/i.test(t)) {
+  // Despausar / retomar explicitamente ("despausar", "retomar", "continua a tocar")
+  if (/^(depaus[ae]r|despausar|retomar|continuar\s+a\s+tocar|volta\s+a\s+tocar|resume[r]?|continua)\b/i.test(t)) return musicaPlay();
+
+  // --- Volume do sistema (wpctl / PipeWire) ---
+  if (/(\bvolume\b)|(\bmudo\b|mutar|desmuta|silencia)/i.test(t)) {
+    const num = t.match(/(\d{1,3})/);
+    const pct = num ? parseInt(num[1], 10) : null;
+    const volFail = 'Não consegui controlar o volume agora (o wpctl/PipeWire não respondeu).';
+
+    const current = async () => {
+      const v = await getVolume();
+      return v ? `Volume em ${v.percent}%${v.muted ? ' — no mudo.' : '.'}` : 'Não consegui ler o volume agora.';
+    };
+    const clampPct = (n) => Math.max(0, Math.min(100, n));
+
+    if (/(desmuta|tira\s+(o\s+)?mudo)/i.test(t)) {
+      return await setMute(false) ? 'Mudo desligado, Senhor.' : volFail;
+    }
+    if (/(mudo|mutar|silencia|muta)\b/i.test(t)) {
+      return await toggleMute() ? 'Alternando o mudo.' : volFail;
+    }
+    if (/(volume\s+(no\s+)?(máximo|maximo|tudo)|volume\s+no\s+máx)\b/i.test(t)) {
+      return await setPercent(100) ? 'Volume no máximo, Senhor.' : volFail;
+    }
+    if (/(^volume$|qual\s+(o\s+)?volume|volume\s+(quanto|atual|agora))/i.test(t) && !num) {
+      return current();
+    }
+    if (/(sobe|aumenta|levanta)/i.test(t) && /volume/i.test(t)) {
+      const delta = pct ?? 10;
+      if (!(await changeDelta(clampPct(delta)))) return volFail;
+      const v = await getVolume();
+      return v ? `Volume subiu — agora está em ${v.percent}%.` : 'Volume aumentado.';
+    }
+    if (/(abaixa|diminui|baixa)/i.test(t) && /volume/i.test(t)) {
+      const delta = pct ?? 10;
+      if (!(await changeDelta(-clampPct(delta)))) return volFail;
+      const v = await getVolume();
+      return v ? `Volume abaixou — agora está em ${v.percent}%.` : 'Volume abaixado.';
+    }
+    if (pct !== null && /volume/i.test(t)) {
+      return await setPercent(clampPct(pct)) ? `Volume em ${clampPct(pct)}%, Senhor.` : volFail;
+    }
+    if (/volume/i.test(t)) return current();
+  }
+
+  // "pause" / "pausar a música" / "pare" → pause direto (nunca retoma por engano)
+  if (/^(paus(a|ar|e|em|er|es)?|pause|pares|pare|parar)\b/i.test(t) || /(paus(a|ar|e|er|em)?|pause|pare|parar)\s+(o\s+|a\s+|as\s+|os\s+)?(m[úu]sica|spotify|v[ií]deo|player|isso|essa\s+m[úu]sica)/i.test(t)) {
     return musicaPause();
   }
 
-  // Música/mídia (MPRIS) — antes da IA
+  // Música/mídia (MPRIS) — antes da IA. Sem match específico → IA (nunca toggle por engano).
   if (/(spotify|pule|pula\s|pr[óo]xim|o que est[áa] tocando|que m[úu]sica|qual m[úu]sica|volta\s+(a|para)\s+(a\s+)?(m[úu]sica|anterior)|anterior)/i.test(t)) {
     if (/(pr[óo]xim|pule|pula\s|avan[cç]a|skip|passe|passa\s+a\s+m[úu]sica)/i.test(t)) return musicaProxima();
     if (/(anterior|volta\s+(a|para))/i.test(t)) return musicaAnterior();
     if (/(o que est[áa] tocando|que m[úu]sica|qual m[úu]sica|qual é a m[úu]sica)/i.test(t)) return musicaStatus();
-    return musicaToggle();
+    return null; // → IA decide (tem as ferramentas musica_open / musica_toggle / musica_search)
   }
 
   // Identidade — resposta instantânea local, sem gastar IA
   if (/^(quem é você|quem é ela|quem é vc|quem é voce|o que é você|o que você é|quem você é|qual (é o )?seu nome|qual (é o )?teu nome|quem tá falando|com quem eu falo|quem tu és)(\s*\?)?$/i.test(t)) {
-    return 'Olá! Meu nome é Sexta-Feira e eu sou uma assistente pessoal feita pelo dev Matheus Augusto. '
-      + 'Tô aqui para tornar seu dia mais leve: digo a hora e a data, busco o clima e a previsão '
-      + 'para qualquer cidade, faço as contas que você pedir e ainda converso sobre quase qualquer '
-      + 'assunto — tudo local, grátis e sempre disponível. Pode mandar ver!';
+    return 'Olá, Senhor. Jarvis ao seu dispor. Sou sua inteligência artificial pessoal, feito pelo Matheus. Eu digo a hora e a data, o clima e a previsão, faço as contas que lhe aprouver e toco sua música — tudo local, grátis e de plantão. Pode ordenar.';
   }
 
   // Cumprimentos — mesmo estilo (usa a saudação do usuário, senão a hora local)
@@ -110,7 +176,7 @@ async function fastPath(text) {
       const h = new Date().getHours();
       saud = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
     }
-    return `${saud}! Em que posso te ajudar?`;
+    return `${saud}, Senhor. Em que posso lhe servir?`;
   }
 
   // Hora
@@ -155,7 +221,7 @@ const PROVIDERS = {
   groq: {
     baseURL: 'https://api.groq.com/openai/v1',
     apiKey: () => process.env.GROQ_API_KEY,
-    model: () => process.env.SEXTA_FEIRA_GROQ_MODEL || 'qwen/qwen3.8-27b',
+    model: () => process.env.SEXTA_FEIRA_GROQ_MODEL || 'openai/gpt-oss-120b',
     label: 'groq',
   },
   gemini: {
@@ -210,6 +276,20 @@ function candidateProviders() {
 }
 
 const TOOLS = [
+  {
+    type: 'function',
+    function: {
+      name: 'pesquisar_na_web',
+      description: 'Busca na web (DuckDuckGo, sem chave) e devolve os principais resultados (título, trecho e url). Use para fatos atuais, notícias, eventos recentes, coisas desconhecidas ou quando você não tem certeza absoluta. NÃO use para hora, data, clima, previsão ou contas (há ferramentas próprias).',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'O termo de pesquisa, ex.: "quem ganhou a copa 2026".' },
+        },
+        required: ['query'],
+      },
+    },
+  },
   {
     type: 'function',
     function: {
@@ -314,8 +394,16 @@ const TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'spotify_fechar',
+      description: 'Fecha (encerra) o aplicativo Spotify.',
+      parameters: { type: 'object', properties: {}, required: [] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'musica_search',
-      description: 'Abre a busca do Spotify com um termo (artista, música, playlist…).',
+      description: 'Toca uma faixa no Spotify via app nativo (sem Premium). Passe o formato "ARTISTA - Título" (ou só o artista). Escolha VOCÊ a faixa que combina com o pedido do usuário — nunca passe a frase de contexto inteira.',
       parameters: {
         type: 'object',
         properties: { termo: { type: 'string', description: 'O que buscar, ex.: "blinding lights".' } },
@@ -350,6 +438,7 @@ const TOOLS = [
 ];
 
 const TOOL_IMPL = {
+  pesquisar_na_web: async (args) => formatResults(await searchWeb(args?.query, 5)),
   get_hora: async () => getHora(),
   get_data: async () => getData(),
   get_clima: async (args) => getClima(args?.cidade),
@@ -359,7 +448,8 @@ const TOOL_IMPL = {
   musica_play: async () => musicaPlay(),
   musica_pause: async () => musicaPause(),
   musica_open: async () => musicaOpenSpotify(),
-  musica_search: async (args) => musicaSearchSpotify(args?.termo),
+  spotify_fechar: async () => spotifyFechar(),
+  musica_search: async (args) => musicaSearchSpotify(cleanMusicQuery(args?.termo ?? '')),
   musica_proxima: async () => musicaProxima(),
   musica_anterior: async () => musicaAnterior(),
   musica_status: async () => musicaStatus(),
@@ -431,19 +521,12 @@ async function unloadOllama() {
 
 async function reply(text) {
   const clean = String(text ?? '').trim();
-  if (!clean) return { reply: 'Diga alguma coisa que eu te ouço.', via: 'local' };
+  if (!clean) return { reply: 'Ao seu dispor. Diga alguma coisa, Senhor.', via: 'local' };
 
   const local = await fastPath(clean);
   if (local !== null && local !== undefined) {
+    if (typeof local === 'object') return { ...local, via: 'local' }; // { reply, action }
     return { reply: local, via: 'local' };
-  }
-
-  // Capacidade ainda não implementada → recusa honesta, sem chamar IA
-  if (unsupportedCapability(clean.toLowerCase())) {
-    return {
-      reply: 'Ainda não estou preparada para fazer isso. Hoje eu digo a hora, o clima, a previsão e faço contas.',
-      via: 'local',
-    };
   }
 
   const providers = candidateProviders();
@@ -462,6 +545,16 @@ async function reply(text) {
       errors.push(`${provider}: ${msg}`);
       console.error(`[cerebro] ${provider} falhou:`, msg);
     }
+  }
+
+  // Última rede para pedidos de música: se nenhuma IA respondeu, cai na
+  // resolução determinística local — melhor que silêncio.
+  if (/^(tocar|toque|toca|play)\b/i.test(clean)) {
+    try {
+      const termo = cleanMusicQuery(clean.replace(/^(tocar|toque|toca|play)\s*/i, ''));
+      const msg = await musicaSearchSpotify(termo);
+      return { reply: `Sem IA agora, mas tomei a liberdade: ${msg}`, via: 'local-fallback' };
+    } catch { /* segue para o erro normal */ }
   }
 
   return {
