@@ -1,13 +1,113 @@
 const { app, BrowserWindow, ipcMain, screen, session, globalShortcut } = require('electron');
 const path = require('path');
+const net = require('net');
+const fs = require('fs');
+const os = require('os');
+const { execFile } = require('child_process');
+
+// O nome do pacote virou "jarvis"; o perfil (Local Storage, cache, etc.)
+// continua no diretório histórico para não perder preferências do usuário.
+app.setPath('userData', path.join(app.getPath('appData'), 'sexta-feira'));
 const { reply } = require('./brain');
 const piper = require('./piper');
 const stt = require('./stt');
 const music = require('./music');
 
+// Suporta uma única janela: resetando o app enquanto há uma aberta não criamos
+// um processo irmão (duplicado) silenciosamente — isso escuta 2x F9/socket.
+
+// Desabilita GPU: Chromium+XWayland/Wayland aqui crasha o processo viz intermitentemente
+// (mensagens “Frame latency is negative”). O orb roda bem com software rendering.
+app.commandLine.appendSwitch('disable-gpu');
+app.commandLine.appendSwitch('disable-gpu-swap-buffers-content');
+app.disableHardwareAcceleration();
+// OBS: order
+const singleLock = app.requestSingleInstanceLock();
+console.log('[boot] requestSingleInstanceLock =>', singleLock);
+if (!singleLock) {
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) {
+      if (w.isMinimized()) w.restore();
+      w.focus();
+    }
+  }
+  console.warn('[jarvis] instância já em execução — saindo');
+  app.quit();
+  process.exit(0);
+}
+
 // Desenvolvimento: recarrega a janela (renderer) ou reinicia o app (processo
 // principal) quando um arquivo muda. Desliga com SEXTA_FEIRA_NO_WATCH=1.
 const DEV_WATCH = process.env.SEXTA_FEIRA_NO_WATCH !== '1';
+
+// --- Toggle de voz via socket Unix ---
+// Wayland não permite globalShortcut de verdade (clientes não capturam teclas
+// globais). No Hyprland a tecla F9 é bindada no compositor e fala com o app por
+// este socket — `sexta-feira-toggle` (em ~/.local/bin) envia "toggle".
+const VOICE_SOCKET_PATH = path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), 'sexta-feira.sock');
+let voiceSocketServer = null;
+let lastVoiceToggleMs = 0;
+
+function broadcastVoiceToggle() {
+  const now = Date.now();
+  if (now - lastVoiceToggleMs < 250) return; // anti-duplicata (F9 + fallback globalShortcut)
+  lastVoiceToggleMs = now;
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) w.webContents.send('voice:toggle');
+  }
+}
+
+function startVoiceSocket() {
+  try {
+    fs.unlinkSync(VOICE_SOCKET_PATH);
+  } catch { /* socket não existia (ou ficou stale) — ok */ }
+  try {
+    voiceSocketServer = net.createServer((conn) => {
+      conn.setEncoding('utf8');
+      conn.setTimeout(1500, () => conn.destroy());
+      let buf = '';
+      conn.on('data', (chunk) => {
+        buf += chunk;
+        if (buf.includes('toggle')) {
+          broadcastVoiceToggle();
+          conn.write('ok\n');
+          conn.end();
+          return;
+        }
+        if (buf.includes('expand') || buf.includes('collapse')) {
+          const action = buf.includes('expand') ? 'expand' : 'collapse';
+          for (const w of BrowserWindow.getAllWindows()) handlePanel(w, action);
+          conn.write('ok\n');
+          conn.end();
+        }
+      });
+      conn.on('error', () => { /* conexão perdida — ignora */ });
+    });
+    voiceSocketServer.on('error', (err) => {
+      console.error('[voice-socket] erro:', err.message);
+    });
+    voiceSocketServer.listen(VOICE_SOCKET_PATH, () => {
+      try {
+        fs.chmodSync(VOICE_SOCKET_PATH, 0o600);
+      } catch { /* permissões já restritas por umask — segue */ }
+      console.log('[voice-socket] toggle de voz em', VOICE_SOCKET_PATH);
+    });
+  } catch (err) {
+    console.error('[voice-socket] não foi possível criar o socket:', err);
+  }
+}
+
+function stopVoiceSocket() {
+  if (voiceSocketServer) {
+    try {
+      voiceSocketServer.close();
+    } catch { /* já fechado */ }
+    voiceSocketServer = null;
+  }
+  try {
+    fs.unlinkSync(VOICE_SOCKET_PATH);
+  } catch { /* nada a remover */ }
+}
 const DEV_WATCH_DEBOUNCE_MS = 600;
 
 function watchForReload(win) {
@@ -18,9 +118,10 @@ function watchForReload(win) {
 
   const mainFiles = new Set([
     'main.js', 'preload.js', 'brain.js', 'tools.js', 'location.js',
-    'env.js', 'stt.js', 'vosk-bridge.js', 'piper.js',
+    'env.js', 'stt.js', 'vosk-bridge.js', 'piper.js', 'music.js',
+    'spotify.js', 'filler.js', 'web.js',
   ]);
-  const rendererFiles = new Set(['index.html', 'styles.css', 'renderer.js', 'vad.js']);
+  const rendererFiles = new Set(['index.html', 'styles.css', 'renderer.js', 'vad.js', 'fx.js']);
 
   let timer = null;
   let pendingMain = false;
@@ -53,31 +154,129 @@ function watchForReload(win) {
   } catch { /* sem watch do main */ }
 }
 
-const WINDOW = { width: 400, height: 640, margin: 24 };
-// Por padrão abre em tela cheia (estilo JARVIS). Desligue com SEXTA_FEIRA_FULLSCREEN=0 no .env
-const FULLSCREEN = process.env.SEXTA_FEIRA_FULLSCREEN !== '0';
+// Padrão AGORA é o modo compacto flutuante (bola na borda direita que abre no
+// hover). Tela cheia estilo JARVIS só com SEXTA_FEIRA_FULLSCREEN=1 no .env
+const FULLSCREEN = process.env.SEXTA_FEIRA_FULLSCREEN === '1';
+const MINI_SIZE = { width: 84, height: 32 };
+const PANEL_SIZE = { width: 1024, height: 640 };
+const RIGHT_MARGIN = 8;
+
+function rightEdgeRect(width, height) {
+  const { workArea } = screen.getPrimaryDisplay();
+  return {
+    x: Math.round(workArea.x + workArea.width - width - RIGHT_MARGIN),
+    y: Math.round(workArea.y + (workArea.height - height) / 2),
+    width,
+    height,
+  };
+}
+
+// Best-effort: float + pin + geometria no Hyprland (sem Hyprland/hyprctl, não faz nada)
+function hyprGeometry(rect) {
+  return new Promise((resolve) => {
+    execFile('hyprctl', ['clients', '-j'], { timeout: 4000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
+      if (err) return resolve(false);
+      let clients = null;
+      try { clients = JSON.parse(String(stdout)); } catch { clients = null; }
+      if (!Array.isArray(clients)) return resolve(false);
+      const win = clients.find((c) => /sexta|jarvis/i.test(String(c?.class ?? '')));
+      if (!win?.address) return resolve(false);
+      const addr = `address:${win.address}`;
+      const steps = [
+        ['dispatch', 'setfloating', addr],
+        ['dispatch', 'pin', addr],
+        ['dispatch', 'movewindowpixel', `exact ${rect.x} ${rect.y},${addr}`],
+        ['dispatch', 'resizewindowpixel', `exact ${rect.width} ${rect.height},${addr}`],
+      ];
+      let i = 0;
+      const next = () => {
+        if (i >= steps.length) return resolve(true);
+        const [cmd, dispatcher, arg] = steps[i];
+        i += 1;
+        execFile('hyprctl', [cmd, dispatcher, arg], { timeout: 4000 }, () => next());
+      };
+      next();
+    });
+  });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Easing para a gaveta puxada (easeOutCubic)
+function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+
+// Anima setBounds em passos: a janela DESLIZA da borda (puxada por você) para o centro — ou de volta
+async function animateBounds(win, from, to, durationMs = 420) {
+  const fps = 60;
+  const steps = Math.max(6, Math.round((durationMs / 1000) * fps));
+  for (let i = 0; i <= steps; i += 1) {
+    if (win.isDestroyed()) return false;
+    const t = easeOutCubic(i / steps);
+    const r = {
+      x: Math.round(from.x + (to.x - from.x) * t),
+      y: Math.round(from.y + (to.y - from.y) * t),
+      width: Math.round(from.width + (to.width - from.width) * t),
+      height: Math.round(from.height + (to.height - from.height) * t),
+    };
+    win.setBounds(r);
+    await sleep(1000 / fps);
+  }
+  if (!win.isDestroyed()) win.setBounds(to);
+  return true;
+}
+
+let currentPanelMode = 'mini';
+
+async function handlePanel(sender, action) {
+  if (!sender || sender.isDestroyed()) return;
+
+  if (action === 'expand') {
+    const to = rightEdgeRect(PANEL_SIZE.width, PANEL_SIZE.height);
+    const from = rightEdgeRect(MINI_SIZE.width, MINI_SIZE.height);
+    sender.setBounds(from);
+    try {
+      sender.setFocusable(true);
+      sender.webContents.focus();
+      sender.focus();
+    } catch { /* ok */ }
+    hyprGeometry(from);
+    await animateBounds(sender, from, to, 420);
+    hyprGeometry(to);
+    currentPanelMode = 'expanded';
+    sender.webContents.send('jarvis:panel-state', currentPanelMode);
+  } else if (action === 'collapse') {
+    const from = rightEdgeRect(PANEL_SIZE.width, PANEL_SIZE.height);
+    const to = rightEdgeRect(MINI_SIZE.width, MINI_SIZE.height);
+    await animateBounds(sender, from, to, 220);
+    hyprGeometry(to);
+    currentPanelMode = 'mini';
+    sender.webContents.send('jarvis:panel-state', currentPanelMode);
+    try { sender.setFocusable(false); } catch { /* ok */ }
+  }
+}
 
 function createWindow() {
-  const workArea = screen.getPrimaryDisplay().workArea;
   const windowOpts = FULLSCREEN
     ? {
         frame: false,
         fullscreen: true,
         backgroundColor: '#03050a',
-        title: 'Sexta-Feira',
+        title: ' ',
         icon: path.join(__dirname, '..', 'assets', 'sexta-feira.png'),
       }
     : {
-        width: WINDOW.width,
-        height: WINDOW.height,
-        minWidth: 340,
-        minHeight: 480,
-        x: workArea.x + workArea.width - WINDOW.width - WINDOW.margin,
-        y: workArea.y + workArea.height - WINDOW.height - WINDOW.margin,
+        ...rightEdgeRect(MINI_SIZE.width, MINI_SIZE.height),
         frame: false,
+        resizable: false,
+        minimizable: false,
+        maximizable: false,
+        skipTaskbar: true,
         alwaysOnTop: true,
-        backgroundColor: '#03050a',
-        title: 'Sexta-Feira',
+        transparent: true,
+        backgroundColor: '#00000000',
+        hasShadow: false,
+        focusable: true, // sempre focável: Esc deve chegar quando o usuário clica na pill
+        title: ' ',
         icon: path.join(__dirname, '..', 'assets', 'sexta-feira.png'),
       };
 
@@ -92,8 +291,29 @@ function createWindow() {
     },
   });
 
+  if (!FULLSCREEN) win.setAlwaysOnTop(true, 'screen-saver');
+
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  // Garante foco real de teclado para Esc funcionar (integrado, X11 irá respeitar)
+  win.webContents.on('did-finish-load', () => {
+    try { win.focus(); } catch { /* ok */ }
+  });
   watchForReload(win);
+  if (!FULLSCREEN) {
+    // Hyprland: garante float + pin + geometria após o mapa inicial da janela
+    win.webContents.on('did-finish-load', () => {
+      const rect = rightEdgeRect(MINI_SIZE.width, MINI_SIZE.height);
+      setTimeout(() => hyprGeometry(rect), 350);
+    });
+  }
+
+  // Alternar modo compacto ⇄ expandido (hover na borda, botão fechar mini, Esc)
+  ipcMain.on('jarvis:panel', (event, action) => handlePanel(BrowserWindow.fromWebContents(event.sender), action));
+  ipcMain.on('jarvis:panel-get', (event) => {
+    event.returnValue = currentPanelMode;
+    // envia também para garantir sync total
+    event.sender.send('jarvis:panel-state', currentPanelMode);
+  });
 
   ipcMain.on('window:minimize', () => win.minimize());
   ipcMain.on('window:close', () => win.close());
@@ -127,6 +347,9 @@ function createWindow() {
   ipcMain.handle('music:status', async () => music.status());
 }
 
+
+app.on('before-quit', (e) => console.log('[exit] before-quit e.sender=', typeof e?.sender, 'value=', e?.value, 'type=', e?.type, 'new Error().stack=', new Error().stack));
+
 app.whenReady().then(() => {
   // Permite apenas a permissão de microfone ('media'); tudo o mais é negado
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
@@ -134,15 +357,12 @@ app.whenReady().then(() => {
   });
 
   createWindow();
+  startVoiceSocket();
 
   // Atalho GLOBAL para ativar/parar a escuta (padrão: F9; troque com SEXTA_FEIRA_HOTKEY)
   const hotkey = (process.env.SEXTA_FEIRA_HOTKEY || 'F9').trim();
   try {
-    const ok = globalShortcut.register(hotkey, () => {
-      for (const w of BrowserWindow.getAllWindows()) {
-        if (!w.isDestroyed()) w.webContents.send('voice:toggle');
-      }
-    });
+    const ok = globalShortcut.register(hotkey, () => broadcastVoiceToggle());
     if (!ok) console.warn(`[hotkey] não foi possível registrar "${hotkey}" — outra app pode estar usando essa tecla`);
     else console.log(`[hotkey] escuta no atalho global: ${hotkey}`);
   } catch (err) {
@@ -156,6 +376,7 @@ app.whenReady().then(() => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
+  stopVoiceSocket();
 });
 
 app.on('window-all-closed', () => {

@@ -33,7 +33,7 @@ cd "$BASE"
 rm -rf "$TMP"
 
 echo "Gerando fala de teste..."
-echo "Olá, eu sou a Sexta-Feira." | "$BASE/piper" --model "$BASE/pt_BR-faber-medium.onnx" --output_file "$BASE/teste.wav" --quiet
+echo "Olá, eu sou o Jarvis." | "$BASE/piper" --model "$BASE/pt_BR-faber-medium.onnx" --output_file "$BASE/teste.wav" --quiet
 if [ -s "$BASE/teste.wav" ]; then
   echo "OK — voz offline instalada e funcionando."
   echo "Dados em: $BASE"

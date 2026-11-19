@@ -1,5 +1,5 @@
 #!/bin/sh
-# Instala a escuta offline da Sexta-Feira (STT):
+# Instala a escuta offline do Jarvis (STT):
 #   - venv isolado com o módulo vosk (Python) em ~/.local/share/sexta-feira/vosk/venv
 #   - modelo PT-BR vosk-model-small-pt-0.3 (~32 MB) em ~/.local/share/sexta-feira/vosk/
 # Requer: uv (~/.local/bin/uv) e internet. Sem sudo.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Serviço persistente de transcrição (STT) da Sexta-Feira.
+# Serviço persistente de transcrição (STT) do Jarvis.
 # Protocolo: JSON por linha nos dois sentidos.
 #   entrada : {"cmd":"transcribe","wav":"/caminho.wav"} | {"cmd":"quit"}
 #   saída   : {"type":"ready"} | {"type":"text","text":"..."} | {"type":"error","error":"..."}
@@ -42,7 +42,17 @@ def main():
         if cmd == "transcribe":
             try:
                 audio = load_wav(msg.get("wav", ""))
-                segments, _info = model.transcribe(audio, language="pt", vad_filter=True)
+                segments, _info = model.transcribe(
+                    audio,
+                    language="pt",
+                    vad_filter=True,
+                    condition_on_previous_text=False,
+                    initial_prompt=(
+                        "Assistente Jarvis. Comandos em português brasileiro: "
+                        "toque, tocar, pausa, despausar, próxima, anterior, spotify, playlist, "
+                        "volume, clima, previsão, jarvis."
+                    ),
+                )
                 text = " ".join(seg.text for seg in segments).strip()
                 send({"type": "text", "text": text})
             except Exception as exc:  # noqa: BLE001 — reporta e continua vivo

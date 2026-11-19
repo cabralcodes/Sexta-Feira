@@ -12,7 +12,7 @@
 
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.SextaVAD = factory();
+  else root.JarvisVAD = factory();
 })(typeof self !== 'undefined' ? self : globalThis, function () {
   function createVAD(options) {
     const opts = options ?? {};
