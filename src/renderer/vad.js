@@ -21,7 +21,8 @@
     const calFrames = opts.calFrames ?? 4;   // ~1s de calibração
     const floorMinFactor = opts.floorMinFactor ?? 1.4;
     const noiseMinFactor = opts.noiseMinFactor ?? 1.9;
-    const hangMs = opts.hangMs ?? 1500;
+    const silenceFactor = opts.silenceFactor ?? 0.65; // histerese: abaixo disso conta como silêncio
+    const hangMs = opts.hangMs ?? 700;
     const minSpeechMs = opts.minSpeechMs ?? 350;
     const noSpeechTimeoutMs = opts.noSpeechTimeoutMs ?? 8000;
     const maxMs = opts.maxMs ?? 25000;
@@ -60,12 +61,16 @@
       }
 
       const threshold = Math.max(floor * floorMinFactor, noiseFloor * noiseMinFactor);
+      const silenceThreshold = threshold * silenceFactor;
       const isVoice = rms > threshold;
+      const isSilence = rms < silenceThreshold;
 
       if (isVoice) {
         speechFrames += 1;
         lastVoiceAt = now;
       }
+      // Histerese: zona entre silenceThreshold e threshold não atualiza lastVoiceAt,
+      // então o hang conta como silêncio — evita que ruído borderline prenda o mic aberto.
 
       const speechMs = speechFrames * frameMs;
 

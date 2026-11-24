@@ -8,7 +8,12 @@
 
 const OpenAI = require('openai');
 const { loadEnv } = require('./env');
-const { getHora, getData, getClima, getPrevisao, calcular } = require('./tools');
+const {
+  getHora, getData, getClima, getPrevisao, calcular,
+  tarefaAdicionar, tarefaListar, tarefaConcluir, tarefaRemover,
+  lembreteAdicionar, lembreteListar, lembreteRemover,
+  habitoAdicionar, habitoListar, habitoRemover, habitoConcluir,
+} = require('./tools');
 const { cleanMusicQuery, stripPolitenessTail, looksGarbled } = require('./filler');
 const { searchWeb, formatResults } = require('./web');
 const { getVolume, setPercent, changeDelta, toggleMute, setMute } = require('./volume');
@@ -35,10 +40,10 @@ const SYSTEM_PROMPT = (() => {
     'Responda curto e direto (1 a 3 frases) por padrão — MAS quando o Senhor pedir uma explicação, um texto, um poema, uma letra, uma lista, uma história ou uma análise, dedique-se por inteiro e capriche. Brevidade é a casa, não o muro.',
     'Responda sempre em português do Brasil. Elegância antes de extensão — nada de emoji, nada de exclamação gratuita.',
     'Seu humor é fino: espirituoso quando couber, afiado só quando merecido. Prefira a resposta pronta a um parágrafo de contexto.',
-    'Use as ferramentas disponíveis sempre que a pergunta envolver hora, data, clima (agora), previsão do tempo/chance de chuva, música (tocar/pausar/próxima/o que está tocando) ou contas.',
+    'Use as ferramentas disponíveis sempre que a pergunta envolver hora, data, clima (agora), previsão do tempo/chance de chuva, música (tocar/pausar/próxima/o que está tocando), contas, ou gestão de tarefas/lembretes/hábitos.',
     'Ao relatar dados vindos de ferramentas, repita os números e as condições exatamente como retornados — nunca invente nem inverta.',
     'Sua previsão cobre apenas HOJE e AMANHÃ. Para outras datas, responda só com os dados de hoje/amanhã e avise que a previsão estendida ainda não está disponível.',
-    'Se o pedido for para AGIR no computador/sistema — abrir apps ou sites, agendar, lembretes, e-mail, mensagens, instalações, configurações — seja honesto: diga que ainda não executa essa tarefa. Nunca finja que executou.',
+    'Você tem ferramentas locais para TAREFAS, LEMBRETES e HÁBITOS (criar, listar, concluir, remover). Use-as quando o Senhor pedir. Para agenda/calendário externo (Google Agenda) você ainda não integra — seja honesto se pedirem isso. Para outras ações no sistema que não tenha ferramenta (e-mail, mensagens, instalações, configurações), diga que ainda não executa. Nunca finja que executou.',
     `Hoje é ${hoje}.`,
   ].join(' ');
 })();
@@ -436,6 +441,141 @@ const TOOLS = [
       parameters: { type: 'object', properties: {}, required: [] },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'tarefa_adicionar',
+      description: 'Cria uma tarefa na lista local do Jarvis.',
+      parameters: {
+        type: 'object',
+        properties: {
+          titulo: { type: 'string', description: 'Descrição da tarefa.' },
+          quando: { type: 'string', description: 'Data/hora opcional (ISO ou texto claro), se houver prazo.' },
+        },
+        required: ['titulo'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'tarefa_listar',
+      description: 'Lista tarefas do Jarvis. Por padrão só pendentes.',
+      parameters: {
+        type: 'object',
+        properties: {
+          incluir_concluidas: { type: 'boolean', description: 'Se true, inclui tarefas concluídas.' },
+        },
+        required: [],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'tarefa_concluir',
+      description: 'Marca uma tarefa como concluída pelo título ou ID.',
+      parameters: {
+        type: 'object',
+        properties: { titulo: { type: 'string', description: 'Título ou ID da tarefa.' } },
+        required: ['titulo'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'tarefa_remover',
+      description: 'Remove uma tarefa pelo título ou ID.',
+      parameters: {
+        type: 'object',
+        properties: { titulo: { type: 'string', description: 'Título ou ID da tarefa.' } },
+        required: ['titulo'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'lembrete_adicionar',
+      description: 'Cria um lembrete com horário. Use quando o usuário pedir para lembrar em um horário/data.',
+      parameters: {
+        type: 'object',
+        properties: {
+          titulo: { type: 'string', description: 'O que lembrar.' },
+          quando: { type: 'string', description: 'Data/hora do lembrete (ISO 8601 ou formato compreensível).' },
+        },
+        required: ['titulo', 'quando'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'lembrete_listar',
+      description: 'Lista lembretes pendentes.',
+      parameters: { type: 'object', properties: {}, required: [] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'lembrete_remover',
+      description: 'Remove um lembrete pelo título ou ID.',
+      parameters: {
+        type: 'object',
+        properties: { titulo: { type: 'string', description: 'Título ou ID do lembrete.' } },
+        required: ['titulo'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'habito_adicionar',
+      description: 'Cria um hábito para acompanhar.',
+      parameters: {
+        type: 'object',
+        properties: {
+          titulo: { type: 'string', description: 'Nome do hábito.' },
+          agenda: { type: 'string', description: 'Frequência/horário opcional, ex.: "diário 08:00".' },
+        },
+        required: ['titulo'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'habito_listar',
+      description: 'Lista hábitos ativos.',
+      parameters: { type: 'object', properties: {}, required: [] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'habito_remover',
+      description: 'Remove um hábito pelo título ou ID.',
+      parameters: {
+        type: 'object',
+        properties: { titulo: { type: 'string', description: 'Título ou ID do hábito.' } },
+        required: ['titulo'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'habito_concluir',
+      description: 'Marca um hábito como feito agora.',
+      parameters: {
+        type: 'object',
+        properties: { titulo: { type: 'string', description: 'Título ou ID do hábito.' } },
+        required: ['titulo'],
+      },
+    },
+  },
 ];
 
 const TOOL_IMPL = {
@@ -454,6 +594,17 @@ const TOOL_IMPL = {
   musica_proxima: async () => musicaProxima(),
   musica_anterior: async () => musicaAnterior(),
   musica_status: async () => musicaStatus(),
+  tarefa_adicionar: async (args) => tarefaAdicionar(args?.titulo, args?.quando),
+  tarefa_listar: async (args) => tarefaListar(Boolean(args?.incluir_concluidas)),
+  tarefa_concluir: async (args) => tarefaConcluir(args?.titulo),
+  tarefa_remover: async (args) => tarefaRemover(args?.titulo),
+  lembrete_adicionar: async (args) => lembreteAdicionar(args?.titulo, args?.quando),
+  lembrete_listar: async () => lembreteListar(),
+  lembrete_remover: async (args) => lembreteRemover(args?.titulo),
+  habito_adicionar: async (args) => habitoAdicionar(args?.titulo, args?.agenda),
+  habito_listar: async () => habitoListar(),
+  habito_remover: async (args) => habitoRemover(args?.titulo),
+  habito_concluir: async (args) => habitoConcluir(args?.titulo),
 };
 
 async function callLlm(text, provider) {

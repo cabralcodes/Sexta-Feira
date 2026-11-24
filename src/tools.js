@@ -5,6 +5,7 @@
 //   node -e "console.log(require('./src/tools').calcular('2+2'))"
 
 const { detectLocation } = require('./location');
+const store = require('./store');
 
 const WMO = {
   0: 'céu limpo', 1: 'predominantemente limpo', 2: 'parcialmente nublado', 3: 'nublado',
@@ -386,4 +387,111 @@ function calcular(expression) {
   return `${original} = ${pretty}`;
 }
 
-module.exports = { getHora, getData, getClima, getPrevisao, calcular };
+/* ---------- Tarefas / lembretes / hábitos (store local) ---------- */
+
+function fmtDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+}
+
+function tarefaAdicionar(titulo, dueAt) {
+  const item = store.addTask(titulo, { dueAt: dueAt || null });
+  return `Tarefa criada: "${item.title}"${item.dueAt ? ` (para ${fmtDate(item.dueAt)})` : ''}.`;
+}
+
+function tarefaListar(incluirConcluidas = false) {
+  const items = store.listTasks({ includeDone: Boolean(incluirConcluidas) });
+  if (!items.length) return incluirConcluidas ? 'Nenhuma tarefa encontrada.' : 'Você não tem tarefas pendentes.';
+  const nomes = items.map((t) => {
+    const prazo = t.dueAt ? `, para ${fmtDate(t.dueAt)}` : '';
+    const status = t.done ? 'concluída' : 'pendente';
+    return incluirConcluidas ? `${t.title} (${status}${prazo})` : `${t.title}${prazo}`;
+  });
+  if (nomes.length === 1) return `Você tem 1 tarefa${incluirConcluidas ? '' : ' pendente'}: ${nomes[0]}.`;
+  const ultima = nomes.pop();
+  return `Você tem ${nomes.length + 1} tarefas${incluirConcluidas ? '' : ' pendentes'}: ${nomes.join(', ')} e ${ultima}.`;
+}
+
+function tarefaConcluir(tituloOuId) {
+  const item = store.completeTask(tituloOuId);
+  if (!item) return `Não encontrei a tarefa "${tituloOuId}".`;
+  return `Tarefa concluída: "${item.title}".`;
+}
+
+function tarefaRemover(tituloOuId) {
+  const item = store.removeTask(tituloOuId);
+  if (!item) return `Não encontrei a tarefa "${tituloOuId}".`;
+  return `Tarefa removida: "${item.title}".`;
+}
+
+function lembreteAdicionar(titulo, quando) {
+  const item = store.addReminder(titulo, quando);
+  return `Lembrete criado: "${item.title}" para ${fmtDate(item.at)}.`;
+}
+
+function lembreteListar(incluirDisparados = false) {
+  const items = store.listReminders({ includeFired: Boolean(incluirDisparados) });
+  if (!items.length) return incluirDisparados ? 'Nenhum lembrete encontrado.' : 'Você não tem lembretes pendentes.';
+  const nomes = items.map((r) => `${r.title}, para ${fmtDate(r.at)}${r.firedAt ? ', já disparado' : ''}`);
+  if (nomes.length === 1) return `Você tem 1 lembrete${incluirDisparados ? '' : ' pendente'}: ${nomes[0]}.`;
+  const ultima = nomes.pop();
+  return `Você tem ${nomes.length + 1} lembretes${incluirDisparados ? '' : ' pendentes'}: ${nomes.join('; ')}; e ${ultima}.`;
+}
+
+function lembreteRemover(tituloOuId) {
+  const item = store.removeReminder(tituloOuId);
+  if (!item) return `Não encontrei o lembrete "${tituloOuId}".`;
+  return `Lembrete removido: "${item.title}".`;
+}
+
+function habitoAdicionar(titulo, agenda) {
+  const item = store.addHabit(titulo, { schedule: agenda || null });
+  return `Hábito criado: "${item.title}"${item.schedule ? ` (${item.schedule})` : ''}.`;
+}
+
+function habitoListar(incluirInativos = false) {
+  const items = store.listHabits({ includeInactive: Boolean(incluirInativos) });
+  if (!items.length) return incluirInativos ? 'Nenhum hábito encontrado.' : 'Você não tem hábitos ativos.';
+  const nomes = items.map((h) => {
+    const bits = [h.title];
+    if (h.schedule) bits.push(h.schedule);
+    if (h.lastDoneAt) bits.push(`último feito em ${fmtDate(h.lastDoneAt)}`);
+    return bits.join(', ');
+  });
+  if (nomes.length === 1) return `Você tem 1 hábito${incluirInativos ? '' : ' ativo'}: ${nomes[0]}.`;
+  const ultima = nomes.pop();
+  return `Você tem ${nomes.length + 1} hábitos${incluirInativos ? '' : ' ativos'}: ${nomes.join('; ')}; e ${ultima}.`;
+}
+
+function habitoRemover(tituloOuId) {
+  const item = store.removeHabit(tituloOuId);
+  if (!item) return `Não encontrei o hábito "${tituloOuId}".`;
+  return `Hábito removido: "${item.title}".`;
+}
+
+function habitoConcluir(tituloOuId) {
+  const item = store.completeHabit(tituloOuId);
+  if (!item) return `Não encontrei o hábito "${tituloOuId}".`;
+  return `Hábito marcado como feito: "${item.title}".`;
+}
+
+module.exports = {
+  getHora,
+  getData,
+  getClima,
+  getPrevisao,
+  calcular,
+  tarefaAdicionar,
+  tarefaListar,
+  tarefaConcluir,
+  tarefaRemover,
+  lembreteAdicionar,
+  lembreteListar,
+  lembreteRemover,
+  habitoAdicionar,
+  habitoListar,
+  habitoRemover,
+  habitoConcluir,
+};

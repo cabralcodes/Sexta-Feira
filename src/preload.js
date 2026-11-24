@@ -38,4 +38,24 @@ contextBridge.exposeInMainWorld('jarvis', {
   noise: {
     config: () => ipcRenderer.invoke('noise:config'),
   },
+  store: {
+    summary: () => ipcRenderer.invoke('store:summary'),
+    tasks: {
+      list: (opts) => ipcRenderer.invoke('store:tasks:list', opts),
+      add: (title, opts) => ipcRenderer.invoke('store:tasks:add', title, opts),
+      complete: (q) => ipcRenderer.invoke('store:tasks:complete', q),
+      remove: (q) => ipcRenderer.invoke('store:tasks:remove', q),
+    },
+    reminders: {
+      list: (opts) => ipcRenderer.invoke('store:reminders:list', opts),
+      add: (title, at, opts) => ipcRenderer.invoke('store:reminders:add', title, at, opts),
+      remove: (q) => ipcRenderer.invoke('store:reminders:remove', q),
+    },
+    habits: {
+      list: (opts) => ipcRenderer.invoke('store:habits:list', opts),
+      add: (title, opts) => ipcRenderer.invoke('store:habits:add', title, opts),
+      complete: (q) => ipcRenderer.invoke('store:habits:complete', q),
+      remove: (q) => ipcRenderer.invoke('store:habits:remove', q),
+    },
+  },
 });

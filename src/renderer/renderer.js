@@ -327,6 +327,8 @@ async function sendText(text) {
     isBusy = false;
     btnMic.classList.remove('is-busy');
     if (!voiceEnabled) setStateLine('JARVIS online. Aguardando comando.');
+    void refreshStoreBadges();
+    if (['tarefas', 'lembretes', 'habitos', 'agenda'].includes(currentView)) void renderCurrentView();
     input.focus();
   }
 }
@@ -769,7 +771,7 @@ async function startListening() {
   vadTap.connect(audioCtx.destination);
 
   // VAD novo a cada sessão de escuta
-  // Endpoint ~1s de silêncio (pedido do usuário: capturar a pausa rápido e mandar de volta)
+  // Endpoint rápido (~700ms) após silêncio: corta logo e manda transcrever
   vad = vadLib ? vadLib.createVAD({
     frameMs: 256,
     hangMs: noiseCfg.vadHangMs,
@@ -870,6 +872,213 @@ if (api.onVoiceWake) {
     startListening();
   });
 }
+
+/* ---------- Views / Store (tarefas, lembretes, hábitos) ---------- */
+
+const viewPanel = document.getElementById('view-panel');
+const navItems = Array.from(document.querySelectorAll('.nav-item[data-view]'));
+const chatEl = document.getElementById('conversation');
+const composerEl = document.getElementById('composer');
+const hintEl = document.querySelector('.hint');
+const greetEl = document.querySelector('.greeting');
+const listenEl = document.getElementById('listening-indicator');
+let currentView = 'home';
+
+function setMainVisible(visible) {
+  if (greetEl) greetEl.hidden = !visible;
+  if (chatEl) chatEl.hidden = !visible;
+  if (composerEl) composerEl.hidden = !visible;
+  if (hintEl) hintEl.hidden = !visible;
+  if (listenEl) listenEl.hidden = visible ? listenEl.hidden : true;
+}
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function fmtWhen(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return escapeHtml(iso);
+  return d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+}
+
+async function refreshStoreBadges() {
+  if (!api.store?.summary) return;
+  try {
+    const s = await api.store.summary();
+    const setBadge = (view, text, zero) => {
+      const btn = navItems.find((n) => n.dataset.view === view);
+      const badge = btn?.querySelector('.badge');
+      if (!badge) return;
+      badge.textContent = text;
+      badge.classList.toggle('badge-zero', !!zero);
+    };
+    setBadge('tarefas', String(s.tasks ?? 0), (s.tasks ?? 0) === 0);
+    setBadge('lembretes', String(s.reminders ?? 0), (s.reminders ?? 0) === 0);
+    setBadge('habitos', String(s.habits ?? 0), (s.habits ?? 0) === 0);
+    const remWidget = document.querySelector('.reminders-widget');
+    if (remWidget) {
+      const big = remWidget.querySelector('.widget-big');
+      const hint = remWidget.querySelector('.widget-hint');
+      if (big) big.textContent = String(s.reminders ?? 0);
+      if (hint) hint.textContent = (s.reminders ?? 0) ? 'Pendentes' : 'Nenhum pendente';
+    }
+  } catch (err) {
+    console.error('Falha ao atualizar badges do store:', err);
+  }
+}
+
+function renderList(items, emptyText, renderItem) {
+  if (!items.length) return `<p class="view-empty">${escapeHtml(emptyText)}</p>`;
+  return `<ul class="view-list">${items.map(renderItem).join('')}</ul>`;
+}
+
+async function renderTasksView() {
+  const items = await api.store.tasks.list({ includeDone: false });
+  viewPanel.innerHTML = `
+    <div class="view-head"><h2>Tarefas</h2><p>Lista local do Jarvis</p></div>
+    <form id="task-form" class="view-form">
+      <input id="task-title" type="text" placeholder="Nova tarefa..." maxlength="200" required />
+      <button type="submit">Adicionar</button>
+    </form>
+    ${renderList(items, 'Nenhuma tarefa pendente.', (t) => `
+      <li class="view-item">
+        <label><input type="checkbox" data-action="task-done" data-id="${escapeHtml(t.id)}" /> <span>${escapeHtml(t.title)}</span></label>
+        <button class="view-del" data-action="task-del" data-id="${escapeHtml(t.id)}" title="Remover">×</button>
+      </li>`)}
+  `;
+  viewPanel.querySelector('#task-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = viewPanel.querySelector('#task-title');
+    const title = input?.value?.trim();
+    if (!title) return;
+    await api.store.tasks.add(title);
+    input.value = '';
+    await refreshStoreBadges();
+    await renderTasksView();
+  });
+  viewPanel.querySelectorAll('[data-action="task-done"]').forEach((el) => el.addEventListener('change', async () => {
+    await api.store.tasks.complete(el.dataset.id);
+    await refreshStoreBadges();
+    await renderTasksView();
+  }));
+  viewPanel.querySelectorAll('[data-action="task-del"]').forEach((el) => el.addEventListener('click', async () => {
+    await api.store.tasks.remove(el.dataset.id);
+    await refreshStoreBadges();
+    await renderTasksView();
+  }));
+}
+
+async function renderRemindersView() {
+  const items = await api.store.reminders.list({ includeFired: false });
+  viewPanel.innerHTML = `
+    <div class="view-head"><h2>Lembretes</h2><p>Avisos locais do Jarvis</p></div>
+    <form id="rem-form" class="view-form">
+      <input id="rem-title" type="text" placeholder="Lembrete..." maxlength="200" required />
+      <input id="rem-at" type="datetime-local" required />
+      <button type="submit">Adicionar</button>
+    </form>
+    ${renderList(items, 'Nenhum lembrete pendente.', (r) => `
+      <li class="view-item">
+        <div><strong>${escapeHtml(r.title)}</strong><div class="view-meta">${fmtWhen(r.at)}</div></div>
+        <button class="view-del" data-action="rem-del" data-id="${escapeHtml(r.id)}" title="Remover">×</button>
+      </li>`)}
+  `;
+  viewPanel.querySelector('#rem-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const title = viewPanel.querySelector('#rem-title')?.value?.trim();
+    const at = viewPanel.querySelector('#rem-at')?.value;
+    if (!title || !at) return;
+    await api.store.reminders.add(title, new Date(at).toISOString());
+    await refreshStoreBadges();
+    await renderRemindersView();
+  });
+  viewPanel.querySelectorAll('[data-action="rem-del"]').forEach((el) => el.addEventListener('click', async () => {
+    await api.store.reminders.remove(el.dataset.id);
+    await refreshStoreBadges();
+    await renderRemindersView();
+  }));
+}
+
+async function renderHabitsView() {
+  const items = await api.store.habits.list({ includeInactive: false });
+  viewPanel.innerHTML = `
+    <div class="view-head"><h2>Hábitos</h2><p>Acompanhamento local do Jarvis</p></div>
+    <form id="habit-form" class="view-form">
+      <input id="habit-title" type="text" placeholder="Novo hábito..." maxlength="200" required />
+      <input id="habit-schedule" type="text" placeholder="Rotina (opcional, ex.: diário 08:00)" maxlength="100" />
+      <button type="submit">Adicionar</button>
+    </form>
+    ${renderList(items, 'Nenhum hábito ativo.', (h) => `
+      <li class="view-item">
+        <div><strong>${escapeHtml(h.title)}</strong><div class="view-meta">${escapeHtml(h.schedule || '')}${h.lastDoneAt ? ` · último: ${fmtWhen(h.lastDoneAt)}` : ''}</div></div>
+        <div class="view-actions">
+          <button data-action="habit-done" data-id="${escapeHtml(h.id)}" title="Marcar feito">✓</button>
+          <button class="view-del" data-action="habit-del" data-id="${escapeHtml(h.id)}" title="Remover">×</button>
+        </div>
+      </li>`)}
+  `;
+  viewPanel.querySelector('#habit-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const title = viewPanel.querySelector('#habit-title')?.value?.trim();
+    const schedule = viewPanel.querySelector('#habit-schedule')?.value?.trim();
+    if (!title) return;
+    await api.store.habits.add(title, { schedule: schedule || null });
+    await refreshStoreBadges();
+    await renderHabitsView();
+  });
+  viewPanel.querySelectorAll('[data-action="habit-done"]').forEach((el) => el.addEventListener('click', async () => {
+    await api.store.habits.complete(el.dataset.id);
+    await refreshStoreBadges();
+    await renderHabitsView();
+  }));
+  viewPanel.querySelectorAll('[data-action="habit-del"]').forEach((el) => el.addEventListener('click', async () => {
+    await api.store.habits.remove(el.dataset.id);
+    await refreshStoreBadges();
+    await renderHabitsView();
+  }));
+}
+
+async function renderAgendaView() {
+  viewPanel.innerHTML = `
+    <div class="view-head"><h2>Agenda</h2><p>Integração com Google Agenda</p></div>
+    <p class="view-empty">Integração com Google Agenda entra no passo 3b. Por enquanto, use tarefas e lembretes locais.</p>
+  `;
+}
+
+async function renderCurrentView() {
+  if (!viewPanel) return;
+  if (currentView === 'tarefas') return renderTasksView();
+  if (currentView === 'lembretes') return renderRemindersView();
+  if (currentView === 'habitos') return renderHabitsView();
+  if (currentView === 'agenda') return renderAgendaView();
+  viewPanel.hidden = true;
+  viewPanel.innerHTML = '';
+  setMainVisible(true);
+}
+
+async function switchView(view) {
+  currentView = view;
+  navItems.forEach((btn) => btn.classList.toggle('is-active', btn.dataset.view === view));
+  const isStoreView = ['tarefas', 'lembretes', 'habitos', 'agenda'].includes(view);
+  if (isStoreView) {
+    setMainVisible(false);
+    viewPanel.hidden = false;
+    await renderCurrentView();
+  } else {
+    viewPanel.hidden = true;
+    viewPanel.innerHTML = '';
+    setMainVisible(true);
+  }
+}
+
+navItems.forEach((btn) => {
+  btn.addEventListener('click', () => { void switchView(btn.dataset.view); });
+});
+
+void refreshStoreBadges();
+setInterval(refreshStoreBadges, 30000);
 
 /* ---------- Estado inicial ---------- */
 

@@ -776,3 +776,24 @@ kbd {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* --- Views: tarefas / lembretes / hábitos / agenda --- */
+.view-panel { padding: 16px 18px; overflow: auto; height: 100%; color: #f3e7d7; }
+.view-head h2 { margin: 0 0 4px; font-size: 20px; color: #ffbe5a; }
+.view-head p { margin: 0 0 14px; opacity: .75; font-size: 13px; }
+.view-form { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+.view-form input[type="text"], .view-form input[type="datetime-local"] {
+  flex: 1; min-width: 140px; background: rgba(255,255,255,.06); color: #fff2d6; border: 1px solid rgba(255,190,90,.25);
+  border-radius: 10px; padding: 10px 12px; outline: none;
+}
+.view-form button { background: rgba(255,140,0,.22); color: #ffcf87; border: 1px solid rgba(255,190,90,.35); border-radius: 10px; padding: 10px 14px; cursor: pointer; }
+.view-form button:hover { background: rgba(255,140,0,.32); }
+.view-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.view-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,190,90,.12); border-radius: 10px; }
+.view-item label { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.view-item input[type="checkbox"] { width: 16px; height: 16px; accent-color: #ff8c00; }
+.view-meta { font-size: 12px; opacity: .72; margin-top: 2px; }
+.view-actions { display: flex; gap: 6px; }
+.view-del, .view-actions button { background: rgba(255,255,255,.06); color: #ffd8a8; border: 1px solid rgba(255,190,90,.18); border-radius: 8px; width: 30px; height: 30px; cursor: pointer; }
+.view-del:hover, .view-actions button:hover { background: rgba(255,100,60,.2); }
+.view-empty { opacity: .7; padding: 18px 4px; }

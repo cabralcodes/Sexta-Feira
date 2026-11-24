@@ -13,6 +13,7 @@ const piper = require('./piper');
 const stt = require('./stt');
 const music = require('./music');
 const wake = require('./wake');
+const store = require('./store');
 
 // Suporta uma única janela: resetando o app enquanto há uma aberta não criamos
 // um processo irmão (duplicado) silenciosamente — isso escuta 2x F9/socket.
@@ -63,7 +64,7 @@ const NOISE_CONFIG = {
   vadFloor: envNum('SEXTA_FEIRA_VAD_FLOOR', 0.0035),
   vadNoiseFactor: envNum('SEXTA_FEIRA_VAD_NOISE_FACTOR', 1.9),
   vadFloorFactor: envNum('SEXTA_FEIRA_VAD_FLOOR_FACTOR', 1.4),
-  vadHangMs: envNum('SEXTA_FEIRA_VAD_HANG_MS', 1000),
+  vadHangMs: envNum('SEXTA_FEIRA_VAD_HANG_MS', 700),
   vadMinSpeechMs: envNum('SEXTA_FEIRA_VAD_MIN_SPEECH', 300),
   noSpeechTimeoutMs: envNum('SEXTA_FEIRA_VAD_NOSPEECH_MS', 3000),
 };
@@ -289,7 +290,7 @@ function createWindow() {
         fullscreen: true,
         backgroundColor: '#03050a',
         title: ' ',
-        icon: path.join(__dirname, '..', 'assets', 'sexta-feira.png'),
+        icon: path.join(__dirname, '..', 'assets', 'jarvis.png'),
       }
     : {
         ...rightEdgeRect(MINI_SIZE.width, MINI_SIZE.height),
@@ -304,7 +305,7 @@ function createWindow() {
         hasShadow: false,
         focusable: true, // sempre focável: Esc deve chegar quando o usuário clica na pill
         title: ' ',
-        icon: path.join(__dirname, '..', 'assets', 'sexta-feira.png'),
+        icon: path.join(__dirname, '..', 'assets', 'jarvis.png'),
       };
 
   const win = new BrowserWindow({
@@ -395,6 +396,20 @@ function createWindow() {
   ipcMain.handle('music:next', async () => music.next());
   ipcMain.handle('music:previous', async () => music.previous());
   ipcMain.handle('music:status', async () => music.status());
+
+  // Store local: tarefas, lembretes, hábitos
+  ipcMain.handle('store:summary', () => store.summary());
+  ipcMain.handle('store:tasks:list', (_e, opts) => store.listTasks(opts || {}));
+  ipcMain.handle('store:tasks:add', (_e, title, opts) => store.addTask(title, opts || {}));
+  ipcMain.handle('store:tasks:complete', (_e, q) => store.completeTask(q));
+  ipcMain.handle('store:tasks:remove', (_e, q) => store.removeTask(q));
+  ipcMain.handle('store:reminders:list', (_e, opts) => store.listReminders(opts || {}));
+  ipcMain.handle('store:reminders:add', (_e, title, at, opts) => store.addReminder(title, at, opts || {}));
+  ipcMain.handle('store:reminders:remove', (_e, q) => store.removeReminder(q));
+  ipcMain.handle('store:habits:list', (_e, opts) => store.listHabits(opts || {}));
+  ipcMain.handle('store:habits:add', (_e, title, opts) => store.addHabit(title, opts || {}));
+  ipcMain.handle('store:habits:complete', (_e, q) => store.completeHabit(q));
+  ipcMain.handle('store:habits:remove', (_e, q) => store.removeHabit(q));
 }
 
 
