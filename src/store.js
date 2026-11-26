@@ -50,6 +50,17 @@ function normalizeTitle(title) {
   return String(title ?? '').replace(/\s+/g, ' ').trim();
 }
 
+function normalizeTime(value) {
+  const v = String(value ?? '').trim();
+  if (!v) return null;
+  const m = v.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
 function addTask(title, opts = {}) {
   const clean = normalizeTitle(title);
   if (!clean) throw new Error('título da tarefa vazio');
@@ -61,6 +72,9 @@ function addTask(title, opts = {}) {
     createdAt: nowIso(),
     dueAt: opts.dueAt || null,
     completedAt: null,
+    alertTime: normalizeTime(opts.alertTime),
+    alertWindowMinutes: Number.isFinite(Number(opts.alertWindowMinutes)) ? Math.max(1, Number(opts.alertWindowMinutes)) : 15,
+    lastAlertedAt: null,
   };
   data.tasks.push(item);
   save(data);
@@ -90,6 +104,29 @@ function removeTask(query) {
   const [removed] = data.tasks.splice(idx, 1);
   save(data);
   return removed;
+}
+
+function convertTaskToHabit(query, opts = {}) {
+  const data = load();
+  const idx = findIndexByIdOrTitle(data.tasks, query);
+  if (idx < 0) return null;
+  const [task] = data.tasks.splice(idx, 1);
+  const habit = {
+    id: uid(),
+    title: normalizeTitle(opts.title) || task.title,
+    schedule: normalizeTitle(opts.schedule) || null,
+    createdAt: nowIso(),
+    startAt: opts.startAt ? new Date(opts.startAt).toISOString() : nowIso(),
+    lastDoneAt: null,
+    streak: 0,
+    alertTime: normalizeTime(opts.alertTime) || task.alertTime || null,
+    alertWindowMinutes: Number.isFinite(Number(opts.alertWindowMinutes)) ? Math.max(1, Number(opts.alertWindowMinutes)) : (task.alertWindowMinutes || 15),
+    lastAlertedAt: null,
+    active: true,
+  };
+  data.habits.push(habit);
+  save(data);
+  return { task, habit };
 }
 
 function addReminder(title, at, opts = {}) {
@@ -135,7 +172,11 @@ function addHabit(title, opts = {}) {
     title: clean,
     schedule: normalizeTitle(opts.schedule) || null,
     createdAt: nowIso(),
+    startAt: opts.startAt ? new Date(opts.startAt).toISOString() : nowIso(),
     lastDoneAt: null,
+    streak: Number.isFinite(Number(opts.streak)) ? Math.max(0, Number(opts.streak)) : 0,
+    alertTime: normalizeTime(opts.alertTime),
+    alertWindowMinutes: Number.isFinite(Number(opts.alertWindowMinutes)) ? Math.max(1, Number(opts.alertWindowMinutes)) : 15,
     active: true,
   };
   data.habits.push(item);
@@ -163,6 +204,7 @@ function completeHabit(query) {
   const item = findByIdOrTitle(data.habits, query);
   if (!item) return null;
   item.lastDoneAt = nowIso();
+  item.streak = Number.isFinite(Number(item.streak)) ? item.streak + 1 : 1;
   item.active = true;
   save(data);
   return item;
@@ -201,6 +243,7 @@ module.exports = {
   listTasks,
   completeTask,
   removeTask,
+  convertTaskToHabit,
   addReminder,
   listReminders,
   removeReminder,

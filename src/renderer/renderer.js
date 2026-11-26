@@ -615,6 +615,7 @@ function stopSpeaking() {
   }
   btnMic.classList.remove('is-speaking');
   updatePauseButton();
+  try { api.voice?.speaking?.(false); } catch { /* ignore */ }
 }
 
 async function speak(text) {
@@ -644,9 +645,11 @@ async function speak(text) {
       btnMic.classList.remove('is-speaking');
       setStateLine('JARVIS online. Aguardando comando.');
       updatePauseButton();
+      try { api.voice?.speaking?.(false); } catch { /* ignore */ }
     };
     utterance.onend = done;
     utterance.onerror = done;
+    try { api.voice?.speaking?.(true); } catch { /* ignore */ }
     speechSynthesis.speak(utterance);
     updatePauseButton();
     return;
@@ -673,18 +676,21 @@ async function speak(text) {
     if (!pulsePlugged) startSyntheticPulse();
     currentAudio = audio;
     btnMic.classList.add('is-speaking');
+    try { api.voice?.speaking?.(true); } catch { /* ignore */ }
     audio.onended = () => {
       if (currentAudio === audio) currentAudio = null;
       stopSpeechAmplitude();
       btnMic.classList.remove('is-speaking');
       setStateLine('JARVIS online. Aguardando comando.');
       updatePauseButton();
+      try { api.voice?.speaking?.(false); } catch { /* ignore */ }
     };
     audio.onerror = () => {
       stopSpeechAmplitude();
       btnMic.classList.remove('is-speaking');
       setStateLine('JARVIS online. Aguardando comando.');
       updatePauseButton();
+      try { api.voice?.speaking?.(false); } catch { /* ignore */ }
     };
     await audio.play();
     updatePauseButton();
@@ -692,6 +698,7 @@ async function speak(text) {
     btnMic.classList.remove('is-speaking');
     setStateLine('JARVIS online. Aguardando comando.');
     updatePauseButton();
+    try { api.voice?.speaking?.(false); } catch { /* ignore */ }
     console.error('Falha na síntese de fala:', err);
   }
 }
@@ -938,28 +945,49 @@ async function renderTasksView() {
   const items = await api.store.tasks.list({ includeDone: false });
   viewPanel.innerHTML = `
     <div class="view-head"><h2>Tarefas</h2><p>Lista local do Jarvis</p></div>
-    <form id="task-form" class="view-form">
-      <input id="task-title" type="text" placeholder="Nova tarefa..." maxlength="200" required />
+    <form id="task-form" class="view-form view-form-col">
+      <input id="task-title" type="text" placeholder="Nome da tarefa..." maxlength="200" required />
+      <div class="view-form-row">
+        <label class="view-field"><span>Até</span><input id="task-due" type="date" /></label>
+        <label class="view-field"><span>Alerta</span><input id="task-alert" type="time" /></label>
+        <label class="view-field"><span>Janela (min)</span><input id="task-window" type="number" min="1" max="180" value="15" /></label>
+      </div>
+      <label class="view-check"><input id="task-is-habit" type="checkbox" /> Transformar em hábito (vai para Hábitos com streak)</label>
       <button type="submit">Adicionar</button>
     </form>
     ${renderList(items, 'Nenhuma tarefa pendente.', (t) => `
       <li class="view-item">
-        <label><input type="checkbox" data-action="task-done" data-id="${escapeHtml(t.id)}" /> <span>${escapeHtml(t.title)}</span></label>
-        <button class="view-del" data-action="task-del" data-id="${escapeHtml(t.id)}" title="Remover">×</button>
+        <label><input type="checkbox" data-action="task-done" data-id="${escapeHtml(t.id)}" /> <span><strong>${escapeHtml(t.title)}</strong><div class="view-meta">${t.dueAt ? `Até ${fmtWhen(t.dueAt)}` : 'Sem data'}${t.alertTime ? ` · alerta ${escapeHtml(t.alertTime)} (${escapeHtml(String(t.alertWindowMinutes || 15))} min)` : ''}</div></span></label>
+        <div class="view-actions">
+          <button data-action="task-to-habit" data-id="${escapeHtml(t.id)}" title="Transformar em hábito">↻</button>
+          <button class="view-del" data-action="task-del" data-id="${escapeHtml(t.id)}" title="Remover">×</button>
+        </div>
       </li>`)}
   `;
   viewPanel.querySelector('#task-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const input = viewPanel.querySelector('#task-title');
-    const title = input?.value?.trim();
+    const title = viewPanel.querySelector('#task-title')?.value?.trim();
+    const due = viewPanel.querySelector('#task-due')?.value;
+    const alertTime = viewPanel.querySelector('#task-alert')?.value;
+    const alertWindowMinutes = Number(viewPanel.querySelector('#task-window')?.value || 15);
+    const isHabit = viewPanel.querySelector('#task-is-habit')?.checked;
     if (!title) return;
-    await api.store.tasks.add(title);
-    input.value = '';
+    const dueAt = due ? new Date(`${due}T12:00:00`).toISOString() : null;
+    if (isHabit) {
+      await api.store.habits.add(title, { startAt: dueAt || new Date().toISOString(), alertTime, alertWindowMinutes, schedule: alertTime ? `diário ${alertTime}` : null });
+    } else {
+      await api.store.tasks.add(title, { dueAt, alertTime, alertWindowMinutes });
+    }
     await refreshStoreBadges();
     await renderTasksView();
   });
   viewPanel.querySelectorAll('[data-action="task-done"]').forEach((el) => el.addEventListener('change', async () => {
     await api.store.tasks.complete(el.dataset.id);
+    await refreshStoreBadges();
+    await renderTasksView();
+  }));
+  viewPanel.querySelectorAll('[data-action="task-to-habit"]').forEach((el) => el.addEventListener('click', async () => {
+    await api.store.tasks.convertToHabit(el.dataset.id);
     await refreshStoreBadges();
     await renderTasksView();
   }));
@@ -974,9 +1002,11 @@ async function renderRemindersView() {
   const items = await api.store.reminders.list({ includeFired: false });
   viewPanel.innerHTML = `
     <div class="view-head"><h2>Lembretes</h2><p>Avisos locais do Jarvis</p></div>
-    <form id="rem-form" class="view-form">
+    <form id="rem-form" class="view-form view-form-col">
       <input id="rem-title" type="text" placeholder="Lembrete..." maxlength="200" required />
-      <input id="rem-at" type="datetime-local" required />
+      <div class="view-form-row">
+        <label class="view-field"><span>Quando</span><input id="rem-at" type="datetime-local" required /></label>
+      </div>
       <button type="submit">Adicionar</button>
     </form>
     ${renderList(items, 'Nenhum lembrete pendente.', (r) => `
@@ -1005,16 +1035,20 @@ async function renderHabitsView() {
   const items = await api.store.habits.list({ includeInactive: false });
   viewPanel.innerHTML = `
     <div class="view-head"><h2>Hábitos</h2><p>Acompanhamento local do Jarvis</p></div>
-    <form id="habit-form" class="view-form">
-      <input id="habit-title" type="text" placeholder="Novo hábito..." maxlength="200" required />
-      <input id="habit-schedule" type="text" placeholder="Rotina (opcional, ex.: diário 08:00)" maxlength="100" />
+    <form id="habit-form" class="view-form view-form-col">
+      <input id="habit-title" type="text" placeholder="Nome do hábito..." maxlength="200" required />
+      <div class="view-form-row">
+        <label class="view-field"><span>Início</span><input id="habit-start" type="date" /></label>
+        <label class="view-field"><span>Alerta</span><input id="habit-alert" type="time" /></label>
+        <label class="view-field"><span>Janela (min)</span><input id="habit-window" type="number" min="1" max="180" value="15" /></label>
+      </div>
       <button type="submit">Adicionar</button>
     </form>
     ${renderList(items, 'Nenhum hábito ativo.', (h) => `
       <li class="view-item">
-        <div><strong>${escapeHtml(h.title)}</strong><div class="view-meta">${escapeHtml(h.schedule || '')}${h.lastDoneAt ? ` · último: ${fmtWhen(h.lastDoneAt)}` : ''}</div></div>
+        <div><strong>${escapeHtml(h.title)}</strong><div class="view-meta">Início: ${fmtWhen(h.startAt || h.createdAt)} · Streak: ${escapeHtml(String(h.streak || 0))}x${h.alertTime ? ` · alerta ${escapeHtml(h.alertTime)} (${escapeHtml(String(h.alertWindowMinutes || 15))} min)` : ''}${h.lastDoneAt ? ` · último: ${fmtWhen(h.lastDoneAt)}` : ''}</div></div>
         <div class="view-actions">
-          <button data-action="habit-done" data-id="${escapeHtml(h.id)}" title="Marcar feito">✓</button>
+          <button data-action="habit-done" data-id="${escapeHtml(h.id)}" title="Marcar feito hoje">✓</button>
           <button class="view-del" data-action="habit-del" data-id="${escapeHtml(h.id)}" title="Remover">×</button>
         </div>
       </li>`)}
@@ -1022,9 +1056,11 @@ async function renderHabitsView() {
   viewPanel.querySelector('#habit-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const title = viewPanel.querySelector('#habit-title')?.value?.trim();
-    const schedule = viewPanel.querySelector('#habit-schedule')?.value?.trim();
+    const start = viewPanel.querySelector('#habit-start')?.value;
+    const alertTime = viewPanel.querySelector('#habit-alert')?.value;
+    const alertWindowMinutes = Number(viewPanel.querySelector('#habit-window')?.value || 15);
     if (!title) return;
-    await api.store.habits.add(title, { schedule: schedule || null });
+    await api.store.habits.add(title, { startAt: start ? new Date(`${start}T12:00:00`).toISOString() : null, alertTime, alertWindowMinutes, schedule: alertTime ? `diário ${alertTime}` : null });
     await refreshStoreBadges();
     await renderHabitsView();
   });
@@ -1039,7 +1075,6 @@ async function renderHabitsView() {
     await renderHabitsView();
   }));
 }
-
 async function renderAgendaView() {
   viewPanel.innerHTML = `
     <div class="view-head"><h2>Agenda</h2><p>Integração com Google Agenda</p></div>
@@ -1079,6 +1114,16 @@ navItems.forEach((btn) => {
 
 void refreshStoreBadges();
 setInterval(refreshStoreBadges, 30000);
+
+/* ---------- Alertas de tarefas/hábitos ---------- */
+if (api.onAlert) {
+  api.onAlert((data) => {
+    const text = String(data?.text || '').trim();
+    if (!text) return;
+    addMessage('assistant', `⏰ ${text}`, 'alert');
+    speak(text);
+  });
+}
 
 /* ---------- Estado inicial ---------- */
 

@@ -50,6 +50,7 @@ const VOICE_SOCKET_PATH = path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), 
 let voiceSocketServer = null;
 let lastVoiceToggleMs = 0;
 let sttListening = false; // espelhado do renderer (setListening) para o wake word saber quando está ouvindo
+let isSpeaking = false;   // Jarvis falando (TTS) — wake não deve reabrir por eco do próprio áudio
 let isQuittingApp = false; // quando o app está saindo/saindo de verdade (vs. janela escondida no modo bandeja)
 
 // Números do ruído/VAD — afináveis pelo .env (o renderer busca via IPC na inicialização)
@@ -373,11 +374,20 @@ function createWindow() {
 
   // Voz (fallback Piper): status + sintetizar fala em arquivo WAV
   ipcMain.handle('voice:status', () => piper.status());
+  const syncWakePause = () => {
+    if (sttListening || isSpeaking) wake.pause();
+    else wake.resume();
+  };
+
   ipcMain.handle('stt:state', (_event, listening) => {
     // O renderer avisa quando a escuta liga/desliga — espelha o estado p/ o wake word
     sttListening = Boolean(listening);
-    if (sttListening) wake.pause();
-    else wake.resume();
+    syncWakePause();
+    return true;
+  });
+  ipcMain.handle('voice:speaking', (_event, speaking) => {
+    isSpeaking = Boolean(speaking);
+    syncWakePause();
     return true;
   });
   ipcMain.handle('voice:say', async (_event, text) => {
@@ -403,6 +413,7 @@ function createWindow() {
   ipcMain.handle('store:tasks:add', (_e, title, opts) => store.addTask(title, opts || {}));
   ipcMain.handle('store:tasks:complete', (_e, q) => store.completeTask(q));
   ipcMain.handle('store:tasks:remove', (_e, q) => store.removeTask(q));
+  ipcMain.handle('store:tasks:convertToHabit', (_e, q, opts) => store.convertTaskToHabit(q, opts || {}));
   ipcMain.handle('store:reminders:list', (_e, opts) => store.listReminders(opts || {}));
   ipcMain.handle('store:reminders:add', (_e, title, at, opts) => store.addReminder(title, at, opts || {}));
   ipcMain.handle('store:reminders:remove', (_e, q) => store.removeReminder(q));
@@ -412,6 +423,59 @@ function createWindow() {
   ipcMain.handle('store:habits:remove', (_e, q) => store.removeHabit(q));
 }
 
+
+function inAlertWindow(alertTime, windowMinutes, now = new Date()) {
+  if (!alertTime || !/^\d{2}:\d{2}$/.test(alertTime)) return false;
+  const [hh, mm] = alertTime.split(':').map(Number);
+  const start = new Date(now);
+  start.setHours(hh, mm, 0, 0);
+  const end = new Date(start.getTime() + Math.max(1, Number(windowMinutes) || 15) * 60000);
+  return now >= start && now <= end;
+}
+
+function sameLocalDay(a, b) {
+  const da = new Date(a), db = new Date(b);
+  return da.getFullYear() === db.getFullYear() && da.getMonth() === db.getMonth() && da.getDate() === db.getDate();
+}
+
+function startAlertScheduler() {
+  setInterval(() => {
+    try {
+      const data = store.load();
+      const now = new Date();
+      let changed = false;
+      const alerts = [];
+
+      for (const t of data.tasks) {
+        if (t.done || !t.alertTime) continue;
+        if (t.lastAlertedAt && sameLocalDay(t.lastAlertedAt, now)) continue;
+        if (inAlertWindow(t.alertTime, t.alertWindowMinutes, now)) {
+          t.lastAlertedAt = now.toISOString();
+          changed = true;
+          alerts.push(`Tarefa: ${t.title}${t.dueAt ? `, prazo ${new Date(t.dueAt).toLocaleDateString('pt-BR')}` : ''}.`);
+        }
+      }
+      for (const h of data.habits) {
+        if (!h.active || !h.alertTime) continue;
+        if (h.lastAlertedAt && sameLocalDay(h.lastAlertedAt, now)) continue;
+        if (inAlertWindow(h.alertTime, h.alertWindowMinutes, now)) {
+          h.lastAlertedAt = now.toISOString();
+          changed = true;
+          alerts.push(`Hábito: ${h.title}, streak ${h.streak || 0} vezes.`);
+        }
+      }
+
+      if (changed) store.save(data);
+      for (const text of alerts) {
+        for (const w of BrowserWindow.getAllWindows()) {
+          if (!w.isDestroyed()) w.webContents.send('jarvis:alert', { text });
+        }
+      }
+    } catch (err) {
+      console.error('[alerts] erro no scheduler:', err);
+    }
+  }, 30000).unref?.();
+}
 
 app.on('before-quit', (e) => { isQuittingApp = true; wake.stop(); console.log('[exit] before-quit e.sender=', typeof e?.sender, 'value=', e?.value, 'type=', e?.type); });
 
@@ -423,12 +487,13 @@ app.whenReady().then(() => {
 
   createWindow();
   startVoiceSocket();
+  startAlertScheduler();
 
   // Wake word ("hey jarvis"): ouvinte em segundo plano; ao detectar, ABRE a escuta
   // (é ABERTURA, nunca alternância — um segundo "hey jarvis" durante o comando é ignorado,
   //  e o F9 manual continua sendo o único toggle). Pausa durante a escuta/fala.
   wake.start(() => {
-    if (sttListening) return;
+    if (sttListening || isSpeaking) return;
     wake.pause();
     // se o app estiver escondido (modo bandeja), traz o pill de volta
     for (const w of BrowserWindow.getAllWindows()) {

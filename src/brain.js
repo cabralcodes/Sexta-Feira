@@ -10,7 +10,7 @@ const OpenAI = require('openai');
 const { loadEnv } = require('./env');
 const {
   getHora, getData, getClima, getPrevisao, calcular,
-  tarefaAdicionar, tarefaListar, tarefaConcluir, tarefaRemover,
+  tarefaAdicionar, tarefaListar, tarefaConcluir, tarefaRemover, tarefaConverterHabito,
   lembreteAdicionar, lembreteListar, lembreteRemover,
   habitoAdicionar, habitoListar, habitoRemover, habitoConcluir,
 } = require('./tools');
@@ -445,12 +445,14 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'tarefa_adicionar',
-      description: 'Cria uma tarefa na lista local do Jarvis.',
+      description: 'Cria uma tarefa na lista local do Jarvis. Pode incluir prazo e horário de alerta.',
       parameters: {
         type: 'object',
         properties: {
           titulo: { type: 'string', description: 'Descrição da tarefa.' },
-          quando: { type: 'string', description: 'Data/hora opcional (ISO ou texto claro), se houver prazo.' },
+          quando: { type: 'string', description: 'Prazo/data opcional (ISO ou texto claro).' },
+          alerta: { type: 'string', description: 'Horário do alerta no formato HH:MM.' },
+          janela_minutos: { type: 'number', description: 'Janela do alerta em minutos (padrão 15).' },
         },
         required: ['titulo'],
       },
@@ -497,6 +499,23 @@ const TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'tarefa_converter_habito',
+      description: 'Converte uma tarefa existente em hábito (move para hábitos com streak e início).',
+      parameters: {
+        type: 'object',
+        properties: {
+          titulo: { type: 'string', description: 'Título ou ID da tarefa.' },
+          inicio: { type: 'string', description: 'Data/hora de início do hábito (opcional).' },
+          alerta: { type: 'string', description: 'Horário do alerta HH:MM (opcional).' },
+          janela_minutos: { type: 'number', description: 'Janela do alerta em minutos (opcional).' },
+        },
+        required: ['titulo'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'lembrete_adicionar',
       description: 'Cria um lembrete com horário. Use quando o usuário pedir para lembrar em um horário/data.',
       parameters: {
@@ -533,12 +552,15 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'habito_adicionar',
-      description: 'Cria um hábito para acompanhar.',
+      description: 'Cria um hábito para acompanhar com início, streak e horário de alerta.',
       parameters: {
         type: 'object',
         properties: {
           titulo: { type: 'string', description: 'Nome do hábito.' },
           agenda: { type: 'string', description: 'Frequência/horário opcional, ex.: "diário 08:00".' },
+          inicio: { type: 'string', description: 'Data/hora de início do hábito (opcional).' },
+          alerta: { type: 'string', description: 'Horário do alerta HH:MM (opcional).' },
+          janela_minutos: { type: 'number', description: 'Janela do alerta em minutos (padrão 15).' },
         },
         required: ['titulo'],
       },
@@ -594,14 +616,15 @@ const TOOL_IMPL = {
   musica_proxima: async () => musicaProxima(),
   musica_anterior: async () => musicaAnterior(),
   musica_status: async () => musicaStatus(),
-  tarefa_adicionar: async (args) => tarefaAdicionar(args?.titulo, args?.quando),
+  tarefa_adicionar: async (args) => tarefaAdicionar(args?.titulo, { dueAt: args?.quando || args?.dueAt, alertTime: args?.alerta || args?.alertTime, alertWindowMinutes: args?.janela_minutos || args?.alertWindowMinutes }),
   tarefa_listar: async (args) => tarefaListar(Boolean(args?.incluir_concluidas)),
   tarefa_concluir: async (args) => tarefaConcluir(args?.titulo),
   tarefa_remover: async (args) => tarefaRemover(args?.titulo),
+  tarefa_converter_habito: async (args) => tarefaConverterHabito(args?.titulo, { startAt: args?.inicio, alertTime: args?.alerta || args?.alertTime, alertWindowMinutes: args?.janela_minutos || args?.alertWindowMinutes }),
   lembrete_adicionar: async (args) => lembreteAdicionar(args?.titulo, args?.quando),
   lembrete_listar: async () => lembreteListar(),
   lembrete_remover: async (args) => lembreteRemover(args?.titulo),
-  habito_adicionar: async (args) => habitoAdicionar(args?.titulo, args?.agenda),
+  habito_adicionar: async (args) => habitoAdicionar(args?.titulo, { schedule: args?.agenda, startAt: args?.inicio, alertTime: args?.alerta || args?.alertTime, alertWindowMinutes: args?.janela_minutos || args?.alertWindowMinutes }),
   habito_listar: async () => habitoListar(),
   habito_remover: async (args) => habitoRemover(args?.titulo),
   habito_concluir: async (args) => habitoConcluir(args?.titulo),

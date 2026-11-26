@@ -11,9 +11,13 @@ contextBridge.exposeInMainWorld('jarvis', {
   onVoiceWake: (callback) => {
     ipcRenderer.on('voice:wake', () => callback());
   },
+  onAlert: (callback) => {
+    ipcRenderer.on('jarvis:alert', (_e, data) => callback(data));
+  },
   voice: {
     status: () => ipcRenderer.invoke('voice:status'),
     say: (text) => ipcRenderer.invoke('voice:say', text),
+    speaking: (speaking) => ipcRenderer.invoke('voice:speaking', Boolean(speaking)),
   },
   stt: {
     status: () => ipcRenderer.invoke('stt:status'),
@@ -45,6 +49,7 @@ contextBridge.exposeInMainWorld('jarvis', {
       add: (title, opts) => ipcRenderer.invoke('store:tasks:add', title, opts),
       complete: (q) => ipcRenderer.invoke('store:tasks:complete', q),
       remove: (q) => ipcRenderer.invoke('store:tasks:remove', q),
+      convertToHabit: (q, opts) => ipcRenderer.invoke('store:tasks:convertToHabit', q, opts),
     },
     reminders: {
       list: (opts) => ipcRenderer.invoke('store:reminders:list', opts),

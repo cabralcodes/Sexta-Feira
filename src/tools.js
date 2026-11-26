@@ -396,18 +396,24 @@ function fmtDate(iso) {
   return d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 }
 
-function tarefaAdicionar(titulo, dueAt) {
-  const item = store.addTask(titulo, { dueAt: dueAt || null });
-  return `Tarefa criada: "${item.title}"${item.dueAt ? ` (para ${fmtDate(item.dueAt)})` : ''}.`;
+function tarefaAdicionar(titulo, opts = {}) {
+  const o = typeof opts === 'string' ? { dueAt: opts } : (opts || {});
+  const item = store.addTask(titulo, { dueAt: o.dueAt || null, alertTime: o.alertTime || null, alertWindowMinutes: o.alertWindowMinutes });
+  const bits = [];
+  if (item.dueAt) bits.push(`prazo ${fmtDate(item.dueAt)}`);
+  if (item.alertTime) bits.push(`alerta ${item.alertTime} por ${item.alertWindowMinutes || 15} minutos`);
+  return `Tarefa criada: ${item.title}${bits.length ? `, ${bits.join(', ')}` : ''}.`;
 }
 
 function tarefaListar(incluirConcluidas = false) {
   const items = store.listTasks({ includeDone: Boolean(incluirConcluidas) });
   if (!items.length) return incluirConcluidas ? 'Nenhuma tarefa encontrada.' : 'Você não tem tarefas pendentes.';
   const nomes = items.map((t) => {
-    const prazo = t.dueAt ? `, para ${fmtDate(t.dueAt)}` : '';
-    const status = t.done ? 'concluída' : 'pendente';
-    return incluirConcluidas ? `${t.title} (${status}${prazo})` : `${t.title}${prazo}`;
+    const bits = [];
+    if (t.dueAt) bits.push(`prazo ${fmtDate(t.dueAt)}`);
+    if (t.alertTime) bits.push(`alerta às ${t.alertTime}`);
+    if (incluirConcluidas) bits.push(t.done ? 'concluída' : 'pendente');
+    return bits.length ? `${t.title} (${bits.join(', ')})` : t.title;
   });
   if (nomes.length === 1) return `Você tem 1 tarefa${incluirConcluidas ? '' : ' pendente'}: ${nomes[0]}.`;
   const ultima = nomes.pop();
@@ -424,6 +430,12 @@ function tarefaRemover(tituloOuId) {
   const item = store.removeTask(tituloOuId);
   if (!item) return `Não encontrei a tarefa "${tituloOuId}".`;
   return `Tarefa removida: "${item.title}".`;
+}
+
+function tarefaConverterHabito(tituloOuId, opts = {}) {
+  const res = store.convertTaskToHabit(tituloOuId, opts);
+  if (!res) return `Não encontrei a tarefa "${tituloOuId}" para converter em hábito.`;
+  return `Tarefa "${res.task.title}" convertida em hábito. Início ${fmtDate(res.habit.startAt)}, streak ${res.habit.streak || 0} vezes${res.habit.alertTime ? `, alerta às ${res.habit.alertTime}` : ''}.`;
 }
 
 function lembreteAdicionar(titulo, quando) {
@@ -446,17 +458,23 @@ function lembreteRemover(tituloOuId) {
   return `Lembrete removido: "${item.title}".`;
 }
 
-function habitoAdicionar(titulo, agenda) {
-  const item = store.addHabit(titulo, { schedule: agenda || null });
-  return `Hábito criado: "${item.title}"${item.schedule ? ` (${item.schedule})` : ''}.`;
+function habitoAdicionar(titulo, opts = {}) {
+  const o = typeof opts === 'string' ? { schedule: opts } : (opts || {});
+  const item = store.addHabit(titulo, { schedule: o.schedule || null, startAt: o.startAt || null, alertTime: o.alertTime || null, alertWindowMinutes: o.alertWindowMinutes });
+  const bits = [];
+  if (item.startAt) bits.push(`início ${fmtDate(item.startAt)}`);
+  if (item.alertTime) bits.push(`alerta ${item.alertTime} por ${item.alertWindowMinutes || 15} minutos`);
+  bits.push(`streak ${item.streak || 0} vezes`);
+  return `Hábito criado: ${item.title}, ${bits.join(', ')}.`;
 }
 
 function habitoListar(incluirInativos = false) {
   const items = store.listHabits({ includeInactive: Boolean(incluirInativos) });
   if (!items.length) return incluirInativos ? 'Nenhum hábito encontrado.' : 'Você não tem hábitos ativos.';
   const nomes = items.map((h) => {
-    const bits = [h.title];
-    if (h.schedule) bits.push(h.schedule);
+    const bits = [h.title, `streak ${h.streak || 0} vezes`];
+    if (h.startAt) bits.push(`início ${fmtDate(h.startAt)}`);
+    if (h.alertTime) bits.push(`alerta às ${h.alertTime}`);
     if (h.lastDoneAt) bits.push(`último feito em ${fmtDate(h.lastDoneAt)}`);
     return bits.join(', ');
   });
@@ -487,6 +505,7 @@ module.exports = {
   tarefaListar,
   tarefaConcluir,
   tarefaRemover,
+  tarefaConverterHabito,
   lembreteAdicionar,
   lembreteListar,
   lembreteRemover,

@@ -22,8 +22,11 @@ try {
 } catch { /* ambiente sem .env não é fatal */ }
 
 function piperStatus() {
+  const available = fs.existsSync(BIN) && fs.existsSync(MODEL);
   return {
-    piper: fs.existsSync(BIN) && fs.existsSync(MODEL),
+    available,
+    engine: 'piper',
+    piper: available,
     dir: BASE,
   };
 }
